@@ -2,12 +2,14 @@
 // rows saved before the translate function started romanizing (spec 27 §4.4).
 //
 // Run by the OPERATOR, locally, with Deno (it imports the exact module the
-// translate Edge Function uses, so the two cannot drift):
+// translate Edge Function uses, so the two cannot drift). Keys come from a
+// private env file, so nothing is exported into a shell (see
+// supabase/scripts/README.md for creating it). From the lexicamp-app folder:
 //
-//   deno run --allow-net --allow-env supabase/scripts/backfill-romanization.ts --dry-run
-//   deno run --allow-net --allow-env supabase/scripts/backfill-romanization.ts
+//   deno run --allow-net --allow-env --env-file=$HOME/.lexicamp-27.env supabase/scripts/backfill-romanization.ts --dry-run
+//   deno run --allow-net --allow-env --env-file=$HOME/.lexicamp-27.env supabase/scripts/backfill-romanization.ts
 //
-// Reads from the environment (never printed, never logged):
+// Reads (never printed, never logged):
 //   SUPABASE_SERVICE_ROLE_KEY   service role key (Supabase dashboard → API keys)
 //   AZURE_TRANSLATOR_KEY        the same key the translate function uses
 //   AZURE_TRANSLATOR_REGION     its region
@@ -60,7 +62,7 @@ if (!(limit > 0)) {
 const need = (name: string): string => {
   const v = Deno.env.get(name);
   if (!v) {
-    console.error(`Missing ${name} in the environment.`);
+    console.error(`Missing ${name} in the environment. Pass --env-file=$HOME/.lexicamp-27.env (see supabase/scripts/README.md).`);
     Deno.exit(2);
   }
   return v;
