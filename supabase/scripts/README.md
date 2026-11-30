@@ -38,6 +38,7 @@ Run these from the `lexicamp-app` folder.
 |---|---|---|
 | `check-voices.ts` | Confirms every voice in `VOICE_FOR` exists in your Speech region; suggests alternatives for any that don't | 27 P1, §5.2 |
 | `backfill-romanization.ts` | Romanizes legacy `translations_cache` rows (`--dry-run` first) | 27 §4.4 |
+| `check-silence.ts` | Synthesizes a few words directly with the v1 and v2 SSML and prints clip durations, to diagnose Azure's 1.872 s padding. Writes nothing. | 27 §13 |
 
 ```bash
 deno run --allow-net --allow-env --env-file=$HOME/.lexicamp-27.env supabase/scripts/check-voices.ts
@@ -49,4 +50,8 @@ deno run --allow-net --allow-env --env-file=$HOME/.lexicamp-27.env supabase/scri
 
 ```bash
 deno run --allow-net --allow-env --env-file=$HOME/.lexicamp-27.env supabase/scripts/backfill-romanization.ts
+```
+
+```bash
+deno run --allow-net --allow-env --env-file=$HOME/.lexicamp-27.env supabase/scripts/check-silence.ts
 ```

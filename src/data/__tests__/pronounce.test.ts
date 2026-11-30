@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { LANGUAGES } from '@/constants/languages';
 
 import {
+  SILENCE,
   SSML_VERSION,
   VOICE_FOR,
   buildSsml,
@@ -80,9 +81,22 @@ describe('resolveSpeech — text and voice come from the ROW, never the request'
 });
 
 describe('clip key + SSML', () => {
+  it('trims Azure’s fixed-length padding with EXACT silences, inside <voice> (27 §13)', () => {
+    const ssml = buildSsml('ru-RU-SvetlanaNeural', 'дом');
+    // -exact REPLACES the padding; plain Leading/Tailing would only add to it.
+    expect(ssml).toContain('<mstts:silence type="Leading-exact"');
+    expect(ssml).toContain('<mstts:silence type="Tailing-exact"');
+    expect(ssml).toContain('xmlns:mstts="https://www.w3.org/2001/mstts"');
+    expect(ssml.indexOf('<mstts:silence')).toBeGreaterThan(ssml.indexOf('<voice'));
+    expect(SILENCE.leadingMs).toBeLessThanOrEqual(100);
+    expect(SILENCE.trailingMs).toBeLessThanOrEqual(250);
+  });
+
   it('the hash input carries the template version, the voice and the NFC text', () => {
-    expect(SSML_VERSION).toBe('v1');
-    expect(hashInput('ru-RU-SvetlanaNeural', 'дом')).toBe('v1|ru-RU-SvetlanaNeural|дом');
+    // v2 (2026-11-30): the silence-trimmed template. Bumping the version is what
+    // keeps a v2 press from being served a padded v1 clip from the cache.
+    expect(SSML_VERSION).toBe('v2');
+    expect(hashInput('ru-RU-SvetlanaNeural', 'дом')).toBe('v2|ru-RU-SvetlanaNeural|дом');
     expect(hashInput('x', 'café')).toBe(hashInput('x', 'café'));
   });
 
@@ -94,7 +108,11 @@ describe('clip key + SSML', () => {
   it('escapes the spoken text so a word can never break out of the SSML', () => {
     expect(xmlEscape(`<a & "b" 'c'>`)).toBe('&lt;a &amp; &quot;b&quot; &apos;c&apos;&gt;');
     expect(buildSsml('es-MX-DaliaNeural', 'la mosca')).toBe(
-      '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="es-MX"><voice name="es-MX-DaliaNeural">la mosca</voice></speak>',
+      '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="es-MX">' +
+        '<voice name="es-MX-DaliaNeural">' +
+        '<mstts:silence type="Leading-exact" value="50ms"/>' +
+        '<mstts:silence type="Tailing-exact" value="150ms"/>' +
+        'la mosca</voice></speak>',
     );
   });
 });
