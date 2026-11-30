@@ -126,6 +126,8 @@ jest.mock('@/query/usePullToRefresh', () => ({
 }));
 
 jest.mock('@/query/hooks', () => ({
+  // Spec 27: romanization filter + learning language for the speaker.
+  useRomanizer: () => () => undefined,
   useWords: () => ({ words: mockRows, isLoading: false }),
   useDeleteCard: () => mockDeleteCard,
   useSetCardSuspended: () => mockNoopMutation,

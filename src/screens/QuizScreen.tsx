@@ -14,12 +14,13 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { gradeTypedAnswer } from '@/domain/answer';
 import { applyReview, sessionPromotions, type PromotedWord } from '@/domain/fsrs';
-import type { BufferedRating, QuizCardItem, UiRating } from '@/domain/quiz';
+import type { BufferedRating, QuizCardContent, QuizCardItem, UiRating } from '@/domain/quiz';
 import { sessionStats, uiRatingToFsrs } from '@/domain/quiz';
 import { useTranslation } from '@/i18n';
 import { dueLabel } from '@/lib/relativeTime';
 import { noteSessionAndMaybeAskForReview } from '@/lib/reviewPrompt';
-import { useCommitQuizSession, useDueCards, useEntitlement, useHomeData } from '@/query/hooks';
+import { useActiveLang, useCommitQuizSession, useDueCards, useEntitlement, useHomeData, useRomanizer } from '@/query/hooks';
+import { isSpeakable } from '@/domain/pronunciation';
 import { QUIZ_LENGTH_FREE, usePrefsStore } from '@/store/prefsStore';
 import { useUiStore } from '@/store/uiStore';
 import { tourFixtureCards } from '@/tour/tourFixture';
@@ -40,6 +41,7 @@ import {
   QuizRevealButton,
   RatingButtons,
   RawText,
+  Romanization,
   Screen,
   TierBadge,
   Tooltip,
@@ -219,6 +221,7 @@ export function QuizScreen({ deckId, deckName }: QuizScreenProps = {}) {
 
   const total = sc.length;
   const card = sc[idx];
+  const displayContent = useDisplayContent();
   const stats = sessionStats(showTourResults ? demoRatings : ratings);
 
   const closeAttempt = () => {
@@ -363,7 +366,7 @@ export function QuizScreen({ deckId, deckName }: QuizScreenProps = {}) {
               <QuizCardFront
                 key={card.id}
                 tier={card.tierId}
-                card={card.content}
+                card={displayContent(card.content, card.mode)}
                 mode={card.mode}
                 revealCta={false}
                 // Never grab the keyboard under the walkthrough (see SearchScreen's
@@ -387,7 +390,7 @@ export function QuizScreen({ deckId, deckName }: QuizScreenProps = {}) {
               />
             ) : (
               <Animated.View key={card.id} entering={FadeIn.duration(220)}>
-                <QuizCardBack tier={card.tierId} card={card.content} />
+                <QuizCardBack tier={card.tierId} card={displayContent(card.content, card.mode)} />
               </Animated.View>
             )}
           </ScrollView>
@@ -559,6 +562,7 @@ function StatsScreen({ cards, ratings, onStudyAgain, onDone }: { cards: QuizCard
   // `now` could otherwise drift a row's numbers between renders). State (not a
   // ref) so the value is safe to read during render.
   const [now] = useState(() => new Date());
+  const romanize = useRomanizer();
   return (
     <Screen edges={['top', 'bottom']}>
       <View style={styles.statsHeader}>
@@ -607,7 +611,10 @@ function StatsScreen({ cards, ratings, onStudyAgain, onDone }: { cards: QuizCard
               <View style={styles.statRow}>
                 <TierBadge tier={c.tierId} variant="pill" size="sm" />
                 <View style={styles.statRowBody}>
-                  <RawText style={styles.statWord}>{c.content.backWord}</RawText>
+                  <View style={styles.statWordRow}>
+                    <RawText style={[styles.statWord, styles.statWordShrink]}>{c.content.backWord}</RawText>
+                    <Romanization text={romanize(c.content.backLang, c.content.backRomanization)} size="sm" style={styles.statRomanization} />
+                  </View>
                   <RawText style={styles.statSource}>{c.content.frontWord}</RawText>
                 </View>
                 <IconInfo size={13} color={theme.color.textFaint} />
@@ -779,6 +786,9 @@ const styles = StyleSheet.create((theme) => {
     statRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 20, borderBottomWidth: theme.borderWidth.thin, borderBottomColor: color.divider },
     statRowBody: { flex: 1 },
     statWord: { fontFamily: fonts.serif.semibold, fontSize: 15, color: color.textStrong },
+    statWordRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, minWidth: 0 },
+    statWordShrink: { flexShrink: 1 },
+    statRomanization: { flexShrink: 1000, minWidth: 0 },
     statSource: { fontFamily: fonts.sans.regular, fontSize: 12, color: color.textMuted, marginTop: 1 },
     pill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radius.pill, paddingVertical: 3, paddingLeft: 6, paddingRight: 10 },
     pillText: { fontFamily: fonts.sans.bold, fontSize: 12 },
@@ -822,3 +832,24 @@ const styles = StyleSheet.create((theme) => {
     exitCancel: { marginTop: 8 },
   };
 });
+
+/** What a quiz face shows (spec 27 §3): the content's raw readings and speaker
+ *  ref, filtered by the user's native language and the R6 pref (useRomanizer),
+ *  with the speaker kept only for the learning language (R3) and the front
+ *  reading dropped in recall mode (rule 2 — nothing about the answer before the
+ *  flip). A hook so the filter binds the profile + pref once per render. */
+function useDisplayContent() {
+  const romanize = useRomanizer();
+  const learningLang = useActiveLang();
+  return (content: QuizCardContent, mode: QuizCardItem['mode']) => {
+    const back = romanize(content.backLang, content.backRomanization);
+    const front = mode === 'recognition' ? romanize(content.frontLang, content.frontRomanization) : undefined;
+    const speak = content.backPronounce != null && isSpeakable({ lang: content.backLang, learningLang, valid: true });
+    return {
+      ...content,
+      frontRomanization: front,
+      backRomanization: back,
+      backPronounce: speak ? content.backPronounce : undefined,
+    };
+  };
+}

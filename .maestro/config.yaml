@@ -67,3 +67,6 @@ flows:
   - progress.yaml
   - settings.yaml
   - walkthrough.yaml
+  # 2026-11-29 — spec 27: the pronunciation speaker on the mock DataSource
+  # (silent bundled clip, no network). Not yet run on a device or CI.
+  - pronounce.yaml

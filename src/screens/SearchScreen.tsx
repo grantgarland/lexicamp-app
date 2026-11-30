@@ -16,6 +16,7 @@ import { TOUR_SEARCH_DEMO_WORD } from '@/tour/tourFixture';
 import { tourTargets } from '@/tour/walkthrough';
 import { directionLangs } from '@/domain/derive';
 import { type LookupResult, posTagI18nKey, qualityReasonI18nKey, senseDisplayWord, type UsageExample } from '@/domain/translation';
+import { isSpeakable, romanizationFor } from '@/domain/pronunciation';
 import type { Profile, SearchDirection } from '@/domain/types';
 import { useTranslation } from '@/i18n';
 import { formatCountdown } from '@/data/lookupBusy';
@@ -50,7 +51,15 @@ export function toCardResult(
   t: (k: string, o?: Record<string, unknown>) => string,
   learningLang?: string,
   exampleAt?: { index: number; example: UsageExample },
+  /** Spec 27: the user's native language and the R6 pref, for romanization. */
+  opts?: { nativeLang?: string; showRomanization?: boolean },
 ): TranslationResult {
+  // 27 §3: romanization for non-Latin text that isn't the user's native
+  // language (R4/R6); a speaker only for the LEARNING language (R3). Senses the
+  // quality gate marks unsaveable get neither (rule 1).
+  const romanize = (lang: string, romanization: string | undefined, valid = true) =>
+    romanizationFor({ lang, nativeLang: opts?.nativeLang, romanization, valid, prefOn: opts?.showRomanization });
+  const speakable = (lang: string, valid = true) => isSpeakable({ lang, learningLang, valid });
   // #1 (2026-07-22): render the example in the LEARNING language on top, its
   // native translation beneath — direction-aware. The Azure example's source side
   // is in r.sourceLang and the target side in r.targetLang; whichever equals the
@@ -65,7 +74,10 @@ export function toCardResult(
   };
   return {
     sourceText: r.displaySource,
-    phonetic: '', // IPA comes from lexical enrichment (3.6), not the dictionary
+    // The phonetic slot carries romanization for non-Latin headwords (27 §6.5);
+    // IPA for Latin ones stays with lexical enrichment (3.6).
+    phonetic: romanize(r.sourceLang, r.sourceRomanization) ?? '',
+    ...(speakable(r.sourceLang) ? { headwordPronounce: { translationId: r.translationId, side: 'source' as const } } : {}),
     pos: r.senses[0] ? t(posTagI18nKey(r.senses[0].posTag)) : '',
     translations: r.senses.map((s, i) => ({
       id: `${r.normalizedSource}:${s.normalizedTarget}`,
@@ -89,6 +101,16 @@ export function toCardResult(
       ...(s.quality === 'unsaveable'
         ? { saveable: false, noticeText: t(qualityReasonI18nKey(s.qualityReason ?? 'echo')) }
         : {}),
+      ...(() => {
+        const valid = s.quality !== 'unsaveable';
+        const rom = romanize(r.targetLang, s.romanization, valid);
+        return {
+          ...(rom != null ? { romanization: rom } : {}),
+          ...(speakable(r.targetLang, valid)
+            ? { pronounce: { translationId: r.translationId, side: 'target' as const, senseKey: s.normalizedTarget } }
+            : {}),
+        };
+      })(),
     })),
   };
 }
@@ -130,6 +152,7 @@ export function SearchView({ onClose, bottomInset = 0 }: { onClose: () => void; 
   // Direction is a device pref; recents are PER USER (18-session: only what the
   // active account actually searched — no seeds, no cross-account bleed).
   const direction = usePrefsStore((s) => s.searchDirection);
+  const showRomanization = usePrefsStore((s) => s.showRomanization);
   const setDirection = usePrefsStore((s) => s.setSearchDirection);
   const recentsByUser = usePrefsStore((s) => s.recentsByUser);
   const addRecentToStore = usePrefsStore((s) => s.addRecent);
@@ -298,6 +321,7 @@ export function SearchView({ onClose, bottomInset = 0 }: { onClose: () => void; 
           t,
           profile?.targetLang,
           expandedExample != null ? { index: currentIdx, example: expandedExample } : undefined,
+          { nativeLang: profile?.nativeLang, showRomanization },
         )
       : null;
   // Result-quality gate (16 §2): a found sense may still be unsaveable (e.g. the

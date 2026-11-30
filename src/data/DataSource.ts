@@ -3,6 +3,7 @@
 // the same interface later (supabase-js + expo-sqlite cache), with no changes at
 // the call sites (query hooks). Methods are param-light: under the free tier there
 // is one active deck (03); the source resolves the current user/deck itself.
+import type { PronounceRef, PronounceSource } from '@/domain/pronunciation';
 import type { BufferedRating, QuizCardItem } from '@/domain/quiz';
 import type { LookupOutcome, UsageExample } from '@/domain/translation';
 import type { Card, CardFsrsState, Deck, Entitlement, NotificationPrefs, Profile, SearchDirection } from '@/domain/types';
@@ -58,6 +59,17 @@ export interface WordListItem {
   /** The target text BEFORE any user override — the sense/cache value that
    *  "Reset to original" restores. Equals `target` when there is no override. */
   originalTarget: string;
+  /** Languages of `target` (the learning language) and `native` (27 §3). */
+  targetLang?: string;
+  nativeLang?: string;
+  /** Latin readings (27 §4), already oriented with the row. Absent when the side
+   *  is Latin, never computed, or (target) the rendered text is an override.
+   *  Apply domain/pronunciation#shouldRomanize before showing them. */
+  targetRomanization?: string;
+  nativeRomanization?: string;
+  /** Press ref for the learning-language word (27 §6.1). Absent when the target
+   *  shows override text (rule 5). Speakability is still decided at render. */
+  targetPronounce?: PronounceRef;
 }
 
 /** A custom deck summary for the Word List → Decks tab (Premium). */
@@ -157,6 +169,13 @@ export interface DataSource {
    *  `targetTerm` = the sense's normalized target (per-sense examples,
    *  2026-07-17); omitted → the primary sense. */
   getExamples(translationId: string, targetTerm?: string): Promise<UsageExample[]>;
+  /** Resolve a speaker press to a playable clip URL (27 §5.4). 🔒 PRESS-ONLY:
+   *  call this ONLY from the usePronounce mutation, in response to a user
+   *  pressing a speaker button — never on render, mount, focus or prefetch
+   *  (pronounceCallsite.test.ts fails CI otherwise). The first press of a word
+   *  generates and stores the clip server-side; later presses are cache hits.
+   *  Rejects with PronounceError (data/pronounceError.ts). */
+  getPronunciation(ref: PronounceRef): Promise<{ url: PronounceSource; cached: boolean }>;
   /** `null` = authenticated but NOT yet onboarded — a real, expected state since
    *  3.5 moved the language pair AFTER auth (spec `24`). No `profiles` row exists
    *  until `complete_onboarding` inserts one (there is no trigger on

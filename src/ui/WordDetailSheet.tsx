@@ -8,13 +8,16 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import type { WordListItem } from '@/data/DataSource';
 import { useTranslation } from '@/i18n';
 import { addedLabel, dueLabel } from '@/lib/relativeTime';
-import { useExamples } from '@/query/hooks';
+import { isSpeakable } from '@/domain/pronunciation';
+import { useActiveLang, useExamples, useRomanizer } from '@/query/hooks';
 import { useIsDark } from '@/theme/appearance';
 import { getTierByStability, tierView } from '@/theme/tiers';
 import { DetailStats } from './DetailStats';
 import { InlineNote } from './InlineNote';
 import { IconArchive, IconPencil, IconTrash } from './icons';
 import { Button } from './Button';
+import { PronounceButton } from './PronounceButton';
+import { Romanization } from './Romanization';
 import { Sheet } from './Sheet';
 import { RawText as Text } from './Text';
 
@@ -36,6 +39,13 @@ export function WordDetailSheet({ word, onClose, onDelete, onToggleArchive, onEd
   const isDark = useIsDark();
   const { t } = useTranslation();
   const tier = word ? tierView(getTierByStability(word.stability), isDark) : null;
+  // 27 §3: the speaker is for the learning-language line only (R3), never for
+  // the user's override text (rule 5, enforced by targetPronounce being absent).
+  const learningLang = useActiveLang();
+  const romanize = useRomanizer();
+  const speak =
+    word?.targetPronounce != null && isSpeakable({ lang: word.targetLang, learningLang, valid: true }) ? word.targetPronounce : undefined;
+  const targetRomanization = word != null ? romanize(word.targetLang, word.targetRomanization) : undefined;
   // Examples (16 §3) are USER-GATED (2026-07-22): a saved word with no cached
   // example shows a "Show example sentence" button instead of auto-fetching; the
   // fetch (and its permanent server-side cache) happens only on press. senseTarget
@@ -78,7 +88,15 @@ export function WordDetailSheet({ word, onClose, onDelete, onToggleArchive, onEd
         <View>
           <View style={styles.head}>
             <Text style={styles.word}>{word.native}</Text>
-            <Text style={styles.target}>{word.target}</Text>
+            {speak != null ? (
+              <View style={styles.targetRow}>
+                <Text style={[styles.target, styles.targetShrink]}>{word.target}</Text>
+                <PronounceButton pronounce={speak} word={word.target} testID="pronounce-detail" style={styles.targetSpeaker} />
+              </View>
+            ) : (
+              <Text style={styles.target}>{word.target}</Text>
+            )}
+            <Romanization text={targetRomanization} style={styles.targetRomanization} testID="detail-romanization" />
           </View>
           {onEditTranslation != null && (
             <Pressable
@@ -185,6 +203,12 @@ const styles = StyleSheet.create((theme) => {
     overflow: { position: 'absolute', top: -4, right: 0, width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
     word: { fontFamily: fonts.serif.bold, fontSize: 24, color: color.textStrong, letterSpacing: -0.3 },
     target: { fontFamily: fonts.sans.regular, fontSize: 16, color: color.textMuted, marginTop: 3 },
+    // 27 §6.5: the speaker sits inline after the learning word — not at the
+    // row's far edge, where the absolutely positioned edit pencil lives.
+    targetRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 3 },
+    targetShrink: { flexShrink: 1, marginTop: 0 },
+    targetSpeaker: { marginLeft: 0 },
+    targetRomanization: { marginTop: 2 },
     metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
     posPill: { backgroundColor: color.surfaceSunken, borderRadius: 4, paddingVertical: 2, paddingHorizontal: 8 },
     posPillText: { fontFamily: fonts.sans.semibold, fontSize: 12, color: color.textMuted },

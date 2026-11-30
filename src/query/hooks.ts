@@ -2,13 +2,14 @@
 // or derivations directly). Each keys on the dev scenario so DevBadge toggles
 // invalidate + refetch automatically. Mutations (save word, commit quiz) land here
 // as `useMutation` when those screens are built.
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { dataSource as ds } from '@/data';
 import type { WordListItem } from '@/data/DataSource';
 import { LookupBusyError } from '@/data/lookupBusy';
+import { romanizationFor } from '@/domain/pronunciation';
 import { commitWithOutbox } from '@/data/outbox';
 import { useLookupCooldown } from '@/store/lookupCooldownStore';
 import { type HomeSnapshot, homeSnapshot } from '@/domain/derive';
@@ -740,4 +741,18 @@ export function useCommitQuizSession() {
       qc.invalidateQueries({ queryKey: ['deckWords'] });
     },
   });
+}
+
+
+/** The romanization a surface should show, or undefined (spec 27 §3, R4, R6).
+ *  Binds the user's native language and the "Show romanization" pref once, so
+ *  each surface just passes the text's language and the stored reading. */
+export function useRomanizer() {
+  const nativeLang = useProfile()?.nativeLang;
+  const prefOn = usePrefsStore((s) => s.showRomanization);
+  return useCallback(
+    (lang: string | null | undefined, romanization: string | null | undefined, opts?: { valid?: boolean; overridden?: boolean }) =>
+      romanizationFor({ lang, nativeLang, romanization, prefOn, ...opts }),
+    [nativeLang, prefOn],
+  );
 }

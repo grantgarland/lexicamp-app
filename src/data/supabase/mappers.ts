@@ -4,6 +4,7 @@
 import i18n from '@/i18n';
 import { languageName } from '@/domain/derive';
 import type { ReviewComputation } from '@/domain/fsrs';
+import { romanizationOf, type PronounceRef, type RomanizationRow } from '@/domain/pronunciation';
 import type { QuizCardItem, QuizMode } from '@/domain/quiz';
 import type { Card, CardFsrsState, Deck, Entitlement, FsrsStateValue, Profile } from '@/domain/types';
 import { getTierByStability } from '@/theme/tiers';
@@ -107,6 +108,8 @@ export interface TranslationJoin {
   examples: Record<string, ExampleRow[]> | ExampleRow[] | null;
   /** 'azure_dictionary' | 'azure_mt' — gates the example affordance (16 §3). */
   provider?: string | null;
+  /** Latin readings of the non-Latin side(s) (27 §4.2). NULL = never computed. */
+  romanization?: RomanizationRow | null;
 }
 
 /** The examples-map key for THIS card's sense: primary unless custom_back says
@@ -239,6 +242,7 @@ export function mapWordListItem(
   // custom_front/custom_back stay bound to the SENSE (custom_back is the sense
   // identity — see the card_custom_back memo), so they travel with their side.
   const originalTarget = flip ? searchNative : searchTarget;
+  const sides = orientedSides(card, tr, flip, override);
   return {
     id: card.id,
     translationId: tr.id,
@@ -258,6 +262,39 @@ export function mapWordListItem(
     createdAt: new Date(card.created_at),
     dueAt: new Date(fsrs.due_at),
     suspended: card.suspended,
+    ...sides,
+  };
+}
+
+/** Romanization + speaker ref + languages for the two rendered sides of a card,
+ *  oriented exactly like the words themselves (27 §6.2). The cache row stores
+ *  romanization in SEARCH direction; `flip` says whether the learning language
+ *  is on the row's source side.
+ *
+ *  Never decorates text the cache row didn't produce: an override (rule 5) gets
+ *  no romanization and no speaker, and a `custom_front` that differs from
+ *  `display_source` gets no source-side romanization (it would describe a word
+ *  that isn't on screen). `custom_back` is a sense choice, so it resolves
+ *  through cardSenseKey like examples do. */
+function orientedSides(card: CardRow, tr: TranslationJoin, flip: boolean, override?: string | null) {
+  const senseKey = cardSenseKey(card, tr);
+  const sourceIsShown = card.custom_front == null || card.custom_front === tr.display_source;
+  const sourceRom = sourceIsShown ? romanizationOf(tr.romanization, 'source') : undefined;
+  const targetRom = romanizationOf(tr.romanization, 'target', senseKey);
+  const overridden = override != null;
+  const learningRom = flip ? sourceRom : targetRom;
+  const nativeRom = flip ? targetRom : sourceRom;
+  const learningRef: PronounceRef = flip
+    ? { translationId: tr.id, side: 'source' }
+    : { translationId: tr.id, side: 'target', ...(senseKey !== '' ? { senseKey } : {}) };
+  const learningLang = (flip ? tr.source_lang : tr.target_lang) ?? undefined;
+  const nativeLang = (flip ? tr.target_lang : tr.source_lang) ?? undefined;
+  return {
+    ...(learningLang != null ? { targetLang: learningLang } : {}),
+    ...(nativeLang != null ? { nativeLang } : {}),
+    ...(!overridden && learningRom != null ? { targetRomanization: learningRom } : {}),
+    ...(nativeRom != null ? { nativeRomanization: nativeRom } : {}),
+    ...(!overridden ? { targetPronounce: learningRef } : {}),
   };
 }
 
@@ -336,6 +373,7 @@ export function mapQuizItem(card: CardRow, tr: TranslationJoin, fsrs: FsrsRow, t
   const searchNative = card.custom_front ?? tr.display_source;
   // The example's sides follow the row too: its source half is in the row's
   // source language. Learning-language sentence leads, native glosses it.
+  const sides = orientedSides(card, tr, flip, override);
   const exSource = ex != null ? `${ex.sourcePrefix}${ex.sourceTerm}${ex.sourceSuffix}` : '';
   const exTarget = ex != null ? `${ex.targetPrefix}${ex.targetTerm}${ex.targetSuffix}` : '';
   return {
@@ -365,6 +403,12 @@ export function mapQuizItem(card: CardRow, tr: TranslationJoin, fsrs: FsrsRow, t
             backExampleNative: flip ? exTarget : exSource,
           }
         : {}),
+      // 27 §6.1: raw, oriented with the faces; the screen filters (R4/R6, rule 2).
+      ...(sides.nativeLang != null ? { frontLang: sides.nativeLang } : {}),
+      ...(sides.targetLang != null ? { backLang: sides.targetLang } : {}),
+      ...(sides.nativeRomanization != null ? { frontRomanization: sides.nativeRomanization } : {}),
+      ...(sides.targetRomanization != null ? { backRomanization: sides.targetRomanization } : {}),
+      ...(sides.targetPronounce != null ? { backPronounce: sides.targetPronounce } : {}),
     },
   };
 }

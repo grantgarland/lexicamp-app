@@ -20,6 +20,7 @@
 //                 country conventionally associated with the language, NOT a claim
 //                 of national ownership. Languages with no single country mapping
 //                 (stateless, fictional) get 🌐.
+//   voice         Azure AI Speech voice for pronunciation audio (27 §5.2), or null.
 import type { LanguageCode } from '@/domain/types';
 
 export type TextDirection = 'ltr' | 'rtl';
@@ -48,6 +49,13 @@ export interface Language {
   translatable: boolean;
   localized: boolean;
   flag: string;
+  /** Azure AI Speech voice for pronunciation audio (27 §5.2), or null = no
+   *  speaker button for this language (mww, tlh-Latn have no Azure voice).
+   *  Mirrored as VOICE_FOR in supabase/functions/pronounce/index.ts; the parity
+   *  test in src/data/__tests__/pronounce.test.ts fails CI if they drift.
+   *  All 48 confirmed present in the eastus Speech region on 2026-11-29
+   *  (supabase/scripts/check-voices.ts); re-run it after changing any name. */
+  voice: string | null;
 }
 
 // Tuple form keeps the table dense + auditable against the Azure Translator list.
@@ -60,63 +68,64 @@ type Row = [
   translatable: boolean,
   localized: boolean,
   flag: string,
+  voice: string | null,
 ];
 
 const ROWS: Row[] = [
-  ['en', 'English', 'English', 'ltr', 'Latn', true, true, '🇺🇸'],
-  ['es', 'Spanish', 'Español', 'ltr', 'Latn', true, true, '🇪🇸'],
-  ['af', 'Afrikaans', 'Afrikaans', 'ltr', 'Latn', true, false, '🇿🇦'],
-  ['ar', 'Arabic', 'العربية', 'rtl', 'Arab', true, false, '🇸🇦'],
-  ['bg', 'Bulgarian', 'Български', 'ltr', 'Cyrl', true, false, '🇧🇬'],
-  ['bn', 'Bangla', 'বাংলা', 'ltr', 'Beng', true, false, '🇧🇩'],
-  ['bs', 'Bosnian', 'Bosanski', 'ltr', 'Latn', true, false, '🇧🇦'],
-  ['ca', 'Catalan', 'Català', 'ltr', 'Latn', true, false, '🇦🇩'],
-  ['cs', 'Czech', 'Čeština', 'ltr', 'Latn', true, false, '🇨🇿'],
-  ['cy', 'Welsh', 'Cymraeg', 'ltr', 'Latn', true, false, '🇬🇧'],
-  ['da', 'Danish', 'Dansk', 'ltr', 'Latn', true, false, '🇩🇰'],
-  ['de', 'German', 'Deutsch', 'ltr', 'Latn', true, false, '🇩🇪'],
-  ['el', 'Greek', 'Ελληνικά', 'ltr', 'Grek', true, false, '🇬🇷'],
-  ['et', 'Estonian', 'Eesti', 'ltr', 'Latn', true, false, '🇪🇪'],
-  ['fa', 'Persian', 'فارسی', 'rtl', 'Arab', true, false, '🇮🇷'],
-  ['fi', 'Finnish', 'Suomi', 'ltr', 'Latn', true, false, '🇫🇮'],
-  ['fr', 'French', 'Français', 'ltr', 'Latn', true, false, '🇫🇷'],
-  ['he', 'Hebrew', 'עברית', 'rtl', 'Hebr', true, false, '🇮🇱'],
-  ['hi', 'Hindi', 'हिन्दी', 'ltr', 'Deva', true, false, '🇮🇳'],
-  ['hr', 'Croatian', 'Hrvatski', 'ltr', 'Latn', true, false, '🇭🇷'],
-  ['hu', 'Hungarian', 'Magyar', 'ltr', 'Latn', true, false, '🇭🇺'],
-  ['id', 'Indonesian', 'Indonesia', 'ltr', 'Latn', true, false, '🇮🇩'],
-  ['is', 'Icelandic', 'Íslenska', 'ltr', 'Latn', true, false, '🇮🇸'],
-  ['it', 'Italian', 'Italiano', 'ltr', 'Latn', true, false, '🇮🇹'],
-  ['ja', 'Japanese', '日本語', 'ltr', 'Jpan', true, false, '🇯🇵'],
-  ['ko', 'Korean', '한국어', 'ltr', 'Kore', true, false, '🇰🇷'],
-  ['lt', 'Lithuanian', 'Lietuvių', 'ltr', 'Latn', true, false, '🇱🇹'],
-  ['lv', 'Latvian', 'Latviešu', 'ltr', 'Latn', true, false, '🇱🇻'],
-  ['ms', 'Malay', 'Melayu', 'ltr', 'Latn', true, false, '🇲🇾'],
-  ['mt', 'Maltese', 'Malti', 'ltr', 'Latn', true, false, '🇲🇹'],
-  ['mww', 'Hmong Daw', 'Hmong Daw', 'ltr', 'Latn', true, false, '🌐'],
-  ['nb', 'Norwegian', 'Norsk Bokmål', 'ltr', 'Latn', true, false, '🇳🇴'],
-  ['nl', 'Dutch', 'Nederlands', 'ltr', 'Latn', true, false, '🇳🇱'],
-  ['pl', 'Polish', 'Polski', 'ltr', 'Latn', true, false, '🇵🇱'],
-  ['pt', 'Portuguese (Brazil)', 'Português (Brasil)', 'ltr', 'Latn', true, false, '🇧🇷'],
-  ['ro', 'Romanian', 'Română', 'ltr', 'Latn', true, false, '🇷🇴'],
-  ['ru', 'Russian', 'Русский', 'ltr', 'Cyrl', true, false, '🇷🇺'],
-  ['sk', 'Slovak', 'Slovenčina', 'ltr', 'Latn', true, false, '🇸🇰'],
-  ['sl', 'Slovenian', 'Slovenščina', 'ltr', 'Latn', true, false, '🇸🇮'],
-  ['sr-Latn', 'Serbian', 'Srpski', 'ltr', 'Latn', true, false, '🇷🇸'],
-  ['sv', 'Swedish', 'Svenska', 'ltr', 'Latn', true, false, '🇸🇪'],
-  ['sw', 'Swahili', 'Kiswahili', 'ltr', 'Latn', true, false, '🇹🇿'],
-  ['ta', 'Tamil', 'தமிழ்', 'ltr', 'Taml', true, false, '🇮🇳'],
-  ['th', 'Thai', 'ไทย', 'ltr', 'Thai', true, false, '🇹🇭'],
-  ['tlh-Latn', 'Klingon', 'Klingon', 'ltr', 'Latn', true, false, '🌐'],
-  ['tr', 'Turkish', 'Türkçe', 'ltr', 'Latn', true, false, '🇹🇷'],
-  ['uk', 'Ukrainian', 'Українська', 'ltr', 'Cyrl', true, false, '🇺🇦'],
-  ['ur', 'Urdu', 'اردو', 'rtl', 'Arab', true, false, '🇵🇰'],
-  ['vi', 'Vietnamese', 'Tiếng Việt', 'ltr', 'Latn', true, false, '🇻🇳'],
-  ['zh-Hans', 'Chinese', '中文 (简体)', 'ltr', 'Hans', true, false, '🇨🇳'],
+  ['en', 'English', 'English', 'ltr', 'Latn', true, true, '🇺🇸', 'en-US-JennyNeural'],
+  ['es', 'Spanish', 'Español', 'ltr', 'Latn', true, true, '🇪🇸', 'es-MX-DaliaNeural'],
+  ['af', 'Afrikaans', 'Afrikaans', 'ltr', 'Latn', true, false, '🇿🇦', 'af-ZA-AdriNeural'],
+  ['ar', 'Arabic', 'العربية', 'rtl', 'Arab', true, false, '🇸🇦', 'ar-AE-FatimaNeural'],
+  ['bg', 'Bulgarian', 'Български', 'ltr', 'Cyrl', true, false, '🇧🇬', 'bg-BG-KalinaNeural'],
+  ['bn', 'Bangla', 'বাংলা', 'ltr', 'Beng', true, false, '🇧🇩', 'bn-BD-NabanitaNeural'],
+  ['bs', 'Bosnian', 'Bosanski', 'ltr', 'Latn', true, false, '🇧🇦', 'bs-BA-VesnaNeural'],
+  ['ca', 'Catalan', 'Català', 'ltr', 'Latn', true, false, '🇦🇩', 'ca-ES-JoanaNeural'],
+  ['cs', 'Czech', 'Čeština', 'ltr', 'Latn', true, false, '🇨🇿', 'cs-CZ-VlastaNeural'],
+  ['cy', 'Welsh', 'Cymraeg', 'ltr', 'Latn', true, false, '🇬🇧', 'cy-GB-NiaNeural'],
+  ['da', 'Danish', 'Dansk', 'ltr', 'Latn', true, false, '🇩🇰', 'da-DK-ChristelNeural'],
+  ['de', 'German', 'Deutsch', 'ltr', 'Latn', true, false, '🇩🇪', 'de-DE-KatjaNeural'],
+  ['el', 'Greek', 'Ελληνικά', 'ltr', 'Grek', true, false, '🇬🇷', 'el-GR-AthinaNeural'],
+  ['et', 'Estonian', 'Eesti', 'ltr', 'Latn', true, false, '🇪🇪', 'et-EE-AnuNeural'],
+  ['fa', 'Persian', 'فارسی', 'rtl', 'Arab', true, false, '🇮🇷', 'fa-IR-DilaraNeural'],
+  ['fi', 'Finnish', 'Suomi', 'ltr', 'Latn', true, false, '🇫🇮', 'fi-FI-SelmaNeural'],
+  ['fr', 'French', 'Français', 'ltr', 'Latn', true, false, '🇫🇷', 'fr-FR-DeniseNeural'],
+  ['he', 'Hebrew', 'עברית', 'rtl', 'Hebr', true, false, '🇮🇱', 'he-IL-HilaNeural'],
+  ['hi', 'Hindi', 'हिन्दी', 'ltr', 'Deva', true, false, '🇮🇳', 'hi-IN-SwaraNeural'],
+  ['hr', 'Croatian', 'Hrvatski', 'ltr', 'Latn', true, false, '🇭🇷', 'hr-HR-GabrijelaNeural'],
+  ['hu', 'Hungarian', 'Magyar', 'ltr', 'Latn', true, false, '🇭🇺', 'hu-HU-NoemiNeural'],
+  ['id', 'Indonesian', 'Indonesia', 'ltr', 'Latn', true, false, '🇮🇩', 'id-ID-GadisNeural'],
+  ['is', 'Icelandic', 'Íslenska', 'ltr', 'Latn', true, false, '🇮🇸', 'is-IS-GudrunNeural'],
+  ['it', 'Italian', 'Italiano', 'ltr', 'Latn', true, false, '🇮🇹', 'it-IT-ElsaNeural'],
+  ['ja', 'Japanese', '日本語', 'ltr', 'Jpan', true, false, '🇯🇵', 'ja-JP-NanamiNeural'],
+  ['ko', 'Korean', '한국어', 'ltr', 'Kore', true, false, '🇰🇷', 'ko-KR-SunHiNeural'],
+  ['lt', 'Lithuanian', 'Lietuvių', 'ltr', 'Latn', true, false, '🇱🇹', 'lt-LT-OnaNeural'],
+  ['lv', 'Latvian', 'Latviešu', 'ltr', 'Latn', true, false, '🇱🇻', 'lv-LV-EveritaNeural'],
+  ['ms', 'Malay', 'Melayu', 'ltr', 'Latn', true, false, '🇲🇾', 'ms-MY-YasminNeural'],
+  ['mt', 'Maltese', 'Malti', 'ltr', 'Latn', true, false, '🇲🇹', 'mt-MT-GraceNeural'],
+  ['mww', 'Hmong Daw', 'Hmong Daw', 'ltr', 'Latn', true, false, '🌐', null],
+  ['nb', 'Norwegian', 'Norsk Bokmål', 'ltr', 'Latn', true, false, '🇳🇴', 'nb-NO-PernilleNeural'],
+  ['nl', 'Dutch', 'Nederlands', 'ltr', 'Latn', true, false, '🇳🇱', 'nl-NL-FennaNeural'],
+  ['pl', 'Polish', 'Polski', 'ltr', 'Latn', true, false, '🇵🇱', 'pl-PL-AgnieszkaNeural'],
+  ['pt', 'Portuguese (Brazil)', 'Português (Brasil)', 'ltr', 'Latn', true, false, '🇧🇷', 'pt-BR-FranciscaNeural'],
+  ['ro', 'Romanian', 'Română', 'ltr', 'Latn', true, false, '🇷🇴', 'ro-RO-AlinaNeural'],
+  ['ru', 'Russian', 'Русский', 'ltr', 'Cyrl', true, false, '🇷🇺', 'ru-RU-SvetlanaNeural'],
+  ['sk', 'Slovak', 'Slovenčina', 'ltr', 'Latn', true, false, '🇸🇰', 'sk-SK-ViktoriaNeural'],
+  ['sl', 'Slovenian', 'Slovenščina', 'ltr', 'Latn', true, false, '🇸🇮', 'sl-SI-PetraNeural'],
+  ['sr-Latn', 'Serbian', 'Srpski', 'ltr', 'Latn', true, false, '🇷🇸', 'sr-Latn-RS-SophieNeural'],
+  ['sv', 'Swedish', 'Svenska', 'ltr', 'Latn', true, false, '🇸🇪', 'sv-SE-SofieNeural'],
+  ['sw', 'Swahili', 'Kiswahili', 'ltr', 'Latn', true, false, '🇹🇿', 'sw-KE-ZuriNeural'],
+  ['ta', 'Tamil', 'தமிழ்', 'ltr', 'Taml', true, false, '🇮🇳', 'ta-IN-PallaviNeural'],
+  ['th', 'Thai', 'ไทย', 'ltr', 'Thai', true, false, '🇹🇭', 'th-TH-PremwadeeNeural'],
+  ['tlh-Latn', 'Klingon', 'Klingon', 'ltr', 'Latn', true, false, '🌐', null],
+  ['tr', 'Turkish', 'Türkçe', 'ltr', 'Latn', true, false, '🇹🇷', 'tr-TR-EmelNeural'],
+  ['uk', 'Ukrainian', 'Українська', 'ltr', 'Cyrl', true, false, '🇺🇦', 'uk-UA-PolinaNeural'],
+  ['ur', 'Urdu', 'اردو', 'rtl', 'Arab', true, false, '🇵🇰', 'ur-IN-GulNeural'],
+  ['vi', 'Vietnamese', 'Tiếng Việt', 'ltr', 'Latn', true, false, '🇻🇳', 'vi-VN-HoaiMyNeural'],
+  ['zh-Hans', 'Chinese', '中文 (简体)', 'ltr', 'Hans', true, false, '🇨🇳', 'zh-CN-XiaoxiaoNeural'],
 ];
 
 /** Every known language, registry order. */
-export const LANGUAGES: Language[] = ROWS.map(([code, name, nativeName, dir, script, translatable, localized, flag]) => ({
+export const LANGUAGES: Language[] = ROWS.map(([code, name, nativeName, dir, script, translatable, localized, flag, voice]) => ({
   code,
   name,
   nativeName,
@@ -125,6 +134,7 @@ export const LANGUAGES: Language[] = ROWS.map(([code, name, nativeName, dir, scr
   translatable,
   localized,
   flag,
+  voice,
 }));
 
 // Case-insensitive lookup: API tags are case-sensitive but callers often pass

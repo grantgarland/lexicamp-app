@@ -522,6 +522,8 @@
     "studyReminders": "Recordatorios de estudio",
     "quizLength": "Longitud del cuestionario",
     "cardsPerSession": "{{count}} tarjetas por sesión",
+    "showRomanization": "Mostrar romanización",
+    "showRomanizationHint": "Letras latinas bajo palabras en otros alfabetos",
     "subscription": "Suscripción",
     "premiumPlan": "Premium",
     "activeUntil": "Tu plan está activo hasta el {{date}}",
@@ -897,5 +899,17 @@
     "firstSaveBody": "Lexicamp puede avisarte una vez al día cuando haya palabras listas para repasar. Eso es lo que hace que se queden.",
     "firstSaveAccept": "Activar recordatorios",
     "firstSaveDecline": "Ahora no"
+  },
+  "pronounce": {
+    "a11y": "Reproducir la pronunciación de {{word}}",
+    "a11yHint": "Reproduce una grabación de esta palabra",
+    "busy": "El audio está ocupado. Inténtalo de nuevo en {{seconds}} s.",
+    "busyNoTime": "El audio está ocupado. Inténtalo de nuevo en un momento.",
+    "unavailable": "Aún no hay audio para esta palabra.",
+    "error": "No se pudo cargar el audio. Inténtalo de nuevo.",
+    "playError": "No se pudo reproducir el audio."
+  },
+  "romanization": {
+    "a11y": "Romanización: {{text}}"
   }
 }

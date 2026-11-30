@@ -4,6 +4,8 @@
 // gate Tier 2, 16 §2). Pure row→domain mapping lives in mappers.ts.
 //
 import { LookupBusyError, parseBusyBody } from '@/data/lookupBusy';
+import { pronounceErrorFrom } from '@/data/pronounceError';
+import type { PronounceRef } from '@/domain/pronunciation';
 import { applyReview } from '@/domain/fsrs';
 import { QUIZ_LENGTHS, uiRatingToFsrs, type BufferedRating, type QuizCardItem } from '@/domain/quiz';
 import type { LookupOutcome, UsageExample } from '@/domain/translation';
@@ -133,7 +135,7 @@ const CARD_JOIN =
   'id, deck_id, user_id, translation_id, user_note, custom_front, custom_back, suspended, created_at, ' +
   'decks!cards_deck_id_fkey!inner ( target_lang ), ' +
   'card_target_overrides ( target_text ), ' +
-  'translations_cache ( id, display_source, translation, source_lang, target_lang, pos_tag, prefix_word, examples, alt_translations, back_translations, provider ), ' +
+  'translations_cache ( id, display_source, translation, source_lang, target_lang, pos_tag, prefix_word, examples, alt_translations, back_translations, provider, romanization ), ' +
   'card_fsrs_state ( card_id, user_id, stability, difficulty, due_at, last_review_at, state, reps, lapses, learning_steps )';
 
 /** Due-queue variant: `!inner` makes the embedded filter actually EXCLUDE parent
@@ -373,6 +375,22 @@ export const supabaseDataSource: DataSource = {
     });
     if (error) throw new Error(error.message);
     return (data as { examples: UsageExample[] }).examples ?? [];
+  },
+
+  async getPronunciation(ref: PronounceRef): Promise<{ url: string; cached: boolean }> {
+    // 🔒 Press-only (27 §7): reached only through the usePronounce mutation.
+    // The server resolves the words from the cache row; we send ids, never text.
+    const { data, error } = await supabase.functions.invoke('pronounce', {
+      body: { translationId: ref.translationId, side: ref.side, ...(ref.senseKey != null && ref.senseKey !== '' ? { senseKey: ref.senseKey } : {}) },
+    });
+    if (error) {
+      const context = (error as { context?: { status?: number; json?: () => Promise<unknown> } }).context;
+      const body = await context?.json?.().catch(() => null);
+      throw pronounceErrorFrom(context?.status, body);
+    }
+    const res = data as { url?: unknown; cached?: unknown } | null;
+    if (typeof res?.url !== 'string' || res.url === '') throw pronounceErrorFrom(undefined, res);
+    return { url: res.url, cached: res.cached === true };
   },
 
   async getProfile(): Promise<Profile | null> {

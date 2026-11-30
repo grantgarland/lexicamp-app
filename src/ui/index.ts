@@ -29,6 +29,8 @@ export { SegmentedPills, type SegmentedPill, type SegmentedPillsProps } from './
 export { ForecastChart, type ForecastChartProps, type ForecastChartPoint, type ForecastChartThreshold } from './ForecastChart';
 export { ButtonRow, type ButtonRowButton, type ButtonRowProps } from './ButtonRow';
 export { List, ListItem, Checkbox, type ListProps, type ListItemProps } from './List';
+export { Romanization, type RomanizationProps } from './Romanization';
+export { PronounceButton, type PronounceButtonProps } from './PronounceButton';
 export { HowItWorksList } from './HowItWorksList';
 export {
   ScrollIntoView,
@@ -66,6 +68,7 @@ export {
   IconLock,
   IconBook,
   IconCheck,
+  IconSpeaker,
   IconPlay,
   IconFire,
   IconClock,

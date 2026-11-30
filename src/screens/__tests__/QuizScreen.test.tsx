@@ -91,6 +91,9 @@ const mockCard = {
 // fresh fetch mid-mount (see the bottom of this file).
 let mockDue = { cards: [], isLoading: false, isFetching: false };
 jest.mock('@/query/hooks', () => ({
+  // Spec 27: romanization filter + learning language for the speaker.
+  useRomanizer: () => () => undefined,
+  useActiveLang: () => 'es',
   useDueCards: () => mockDue,
   useHomeData: () => ({ streakDays: 3 }),
   useCommitQuizSession: () => ({ mutate: jest.fn() }),

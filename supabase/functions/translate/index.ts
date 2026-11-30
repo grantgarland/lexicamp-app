@@ -4,11 +4,13 @@
 // 'not_found'}) so the client has one shape; 4xx/5xx are auth/rate/infra only.
 // Secrets: AZURE_TRANSLATOR_KEY, AZURE_TRANSLATOR_REGION (Supabase secrets).
 // SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are injected by the platform.
+// ROMANIZE_ENABLED: romanization kill switch (27 §10.5). On unless set to '0'.
 //
 // ⚠️ The Tier-0 rules below intentionally mirror src/domain/capture.ts in the
 // app. If you change one, change both (capture.test.ts is the shared spec).
 // @ts-ignore — Deno npm: specifier resolved at runtime, not by TS tooling.
 import { createClient } from '@supabase/supabase-js';
+import { azureTransliterate, normTerm, romanize, romanizeInputFromRow } from '../_shared/romanize.ts';
 
 declare const Deno: {
   env: { get(key: string): string | undefined };
@@ -94,6 +96,10 @@ function gate(raw: string, sourceLang: string): { ok: true; normalized: string; 
 // ── Azure ─────────────────────────────────────────────────────────────────────
 const AZURE_BASE = 'https://api.cognitive.microsofttranslator.com';
 
+/** /transliterate budget (27 §4.3). The user is waiting on the lookup, and a
+ *  missing romanization is harmless (the slot just stays empty), so give up fast. */
+const ROMANIZE_TIMEOUT_MS = 1500;
+
 function azureHeaders(): HeadersInit {
   return {
     'Ocp-Apim-Subscription-Key': Deno.env.get('AZURE_TRANSLATOR_KEY') ?? '',
@@ -141,6 +147,28 @@ async function azureFailure(res: Response, op: string): Promise<'error' | 'busy'
   return kind;
 }
 
+/** /transliterate for romanization (27 §4). Failures log in the same shape as
+ *  azureFailure so one log query covers every Azure op, but never surface to the
+ *  user: the lookup already succeeded. A 429 here is Azure throttling the shared
+ *  F0 resource — worth seeing in the logs, not worth failing a search over.
+ *  Never logs headers (the key is in them). */
+const transliterate = azureTransliterate({
+  baseUrl: AZURE_BASE,
+  headers: () => azureHeaders() as Record<string, string>,
+  fetch: (url, init) => fetch(url, init),
+  timeoutMs: ROMANIZE_TIMEOUT_MS,
+  onFailure: ({ status, body, error }) => {
+    const b = body as { error?: { code?: unknown; message?: unknown } } | null;
+    console.error(JSON.stringify({
+      at: 'azure', op: 'transliterate',
+      kind: status === 429 ? 'busy' : 'error',
+      httpStatus: status,
+      azureCode: b?.error?.code ?? (typeof body === 'string' ? body : null),
+      azureMessage: String(b?.error?.message ?? (error instanceof Error ? error.name : '')).slice(0, 200),
+    }));
+  },
+});
+
 interface AzureSense {
   normalizedTarget: string;
   displayTarget: string;
@@ -152,6 +180,9 @@ interface AzureSense {
   // src/domain/translation.ts#DictionarySense.
   quality?: 'unsaveable';
   qualityReason?: 'echo';
+  /** Latin-script reading of this sense (27 §4). Absent when the target is Latin,
+   *  the row predates romanization, or the sense is unsaveable. */
+  romanization?: string;
 }
 
 // 'busy' = Azure throttled US (429) — surfaced to the client as OUR 429 so it
@@ -213,7 +244,17 @@ function rowToOutcome(row: any): Record<string, unknown> {
   // source independently. Mirror of src/domain/translation.ts#assessResultQuality.
   const withQuality = (s: AzureSense): AzureSense =>
     isEcho || s.normalizedTarget === row.source_text ? { ...s, quality: 'unsaveable', qualityReason: 'echo' } : s;
-  const senses = [primary, ...((row.alt_translations ?? []) as AzureSense[])].map(withQuality);
+  // Romanization (27 §4.3): read-only here — the cached path never calls Azure.
+  // Unsaveable (echo) senses get none: rule 1 of 27 §3, never decorate a sense
+  // the user cannot save.
+  const rom = row.romanization as { source?: string | null; targets?: Record<string, string> } | null;
+  const withRomanization = (s: AzureSense): AzureSense => {
+    if (s.quality === 'unsaveable' || rom?.targets == null) return s;
+    const r = rom.targets[normTerm(s.normalizedTarget ?? s.displayTarget ?? '')];
+    return typeof r === 'string' && r !== '' ? { ...s, romanization: r } : s;
+  };
+  const senses = [primary, ...((row.alt_translations ?? []) as AzureSense[])].map(withQuality).map(withRomanization);
+  const sourceRomanization = typeof rom?.source === 'string' && rom.source !== '' ? rom.source : null;
   // Per-sense examples (2026-07-17): row.examples is a jsonb map keyed by the
   // sense's normalized target. LookupResult.examples stays the PRIMARY sense's
   // list (the search card attaches the example to the primary sense only);
@@ -235,6 +276,7 @@ function rowToOutcome(row: any): Record<string, unknown> {
       senses,
       entryKind: row.entry_kind,
       provider: row.provider,
+      ...(sourceRomanization != null ? { sourceRomanization } : {}),
       ...(primaryExamples ? { examples: primaryExamples } : {}),
     },
   };
@@ -407,6 +449,16 @@ Deno.serve(async (req: Request) => {
     } else {
       row = { ...row, gate_status: 'rejected', gate_reason: 'sentence_like', provider: 'azure_mt' };
     }
+  }
+
+  // Romanization (27 §4.3): once per row, on this uncached path only, and only for
+  // rows the capture gate allowed. `romanize` never throws and resolves to null on
+  // any failure (null = "never computed", which the backfill retries), so a
+  // transliterate outage can't fail or stall a lookup beyond ROMANIZE_TIMEOUT_MS.
+  // Not counted as a separate lookup_uncached event: it adds characters, not requests.
+  if (row.gate_status === 'allowed' && Deno.env.get('ROMANIZE_ENABLED') !== '0') {
+    // deno-lint-ignore no-explicit-any
+    row.romanization = await romanize(romanizeInputFromRow(row as any), transliterate);
   }
 
   // Persist (negative results too) + count the uncached lookup.

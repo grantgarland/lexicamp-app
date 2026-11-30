@@ -43,6 +43,10 @@ export interface DictionarySense {
    *  or 'ok' ⇒ saveable. */
   quality?: ResultQuality;
   qualityReason?: ResultQualityReason;
+  /** Latin-script reading of this sense (27 §4), from the translate function.
+   *  Absent when the target is Latin, the row predates romanization, or the
+   *  sense is unsaveable. Display through domain/pronunciation#shouldRomanize. */
+  romanization?: string;
 }
 
 export interface BackTranslation {
@@ -90,6 +94,9 @@ export interface LookupResult {
   provider: 'azure_dictionary' | 'azure_mt';
   /** Lazily populated (16 §3). */
   examples?: UsageExample[];
+  /** Latin-script reading of `displaySource` when the source language is
+   *  non-Latin (27 §4). Absent otherwise. */
+  sourceRomanization?: string;
 }
 
 export type ResultQuality = 'ok' | 'unsaveable';

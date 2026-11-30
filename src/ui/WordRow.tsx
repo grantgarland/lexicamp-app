@@ -32,6 +32,10 @@ export interface WordItem {
   reps?: number;
   /** Archived (18 §E3): dims the row; tray offers Unarchive instead of Add-to-Deck. */
   suspended?: boolean;
+  /** Latin reading of `target`, shown inline after it (27 §6.5). Pass it already
+   *  filtered (useRomanizer); undefined shows nothing. Rows get no speaker: the
+   *  row opens the detail sheet, and the swipe tray owns the row's gestures. */
+  targetRomanization?: string;
 }
 
 export interface WordRowProps {
@@ -151,6 +155,7 @@ export function WordRow({ word, onPress, onDelete, onAddToDeck, onToggleArchive,
       leading={<TierBadge tier={tier} variant="pill" size="sm" style={{ alignSelf: 'center' }} />}
       // 18-session item 1.2: the TARGET-language word leads bold; native beneath.
       title={word.target}
+      titleAnnotation={word.targetRomanization}
       subtitle={word.native}
       onPress={onPress}
       last
