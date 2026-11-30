@@ -410,3 +410,94 @@ describe('overrideText (PostgREST embed shapes)', () => {
     expect(overrideText({ target_text: '  вода ' })).toBe('вода');
   });
 });
+
+// Spec 27 §6.2 — romanization and the speaker press ref travel with their side,
+// exactly like the words. The cache row stores both in SEARCH direction.
+describe('romanization + pronounce refs (27 §6.2)', () => {
+  // en→ru, learning ru: the learning side is the row's TARGET.
+  const FWD: TranslationJoin = {
+    id: 'tf',
+    display_source: 'house',
+    translation: 'дом',
+    source_lang: 'en',
+    target_lang: 'ru',
+    pos_tag: 'NOUN',
+    prefix_word: null,
+    alt_translations: [{ normalizedTarget: 'жилище', displayTarget: 'жилище' }],
+    examples: null,
+    romanization: { v: 1, source: null, targets: { дом: 'dom', жилище: 'zhilishche' } },
+  };
+  // ru→en, learning ru: the learning side is the row's SOURCE.
+  const REV: TranslationJoin = {
+    id: 'tr',
+    display_source: 'дом',
+    translation: 'house',
+    source_lang: 'ru',
+    target_lang: 'en',
+    pos_tag: 'NOUN',
+    prefix_word: null,
+    alt_translations: [],
+    examples: null,
+    romanization: { v: 1, source: 'dom', targets: {} },
+  };
+
+  it('word list, forward row: the learning word carries its romanization and a target-side ref', () => {
+    const w = mapWordListItem(CARD, FWD, FSRS, null, 'ru');
+    expect(w.target).toBe('дом');
+    expect(w.targetRomanization).toBe('dom');
+    expect(w.nativeRomanization).toBeUndefined();
+    expect(w.targetPronounce).toEqual({ translationId: 'tf', side: 'target', senseKey: 'дом' });
+    expect([w.targetLang, w.nativeLang]).toEqual(['ru', 'en']);
+  });
+
+  it('word list, reversed row: the same word, from the row’s SOURCE side', () => {
+    const w = mapWordListItem(CARD, REV, FSRS, null, 'ru');
+    expect(w.target).toBe('дом');
+    expect(w.targetRomanization).toBe('dom');
+    expect(w.targetPronounce).toEqual({ translationId: 'tr', side: 'source' });
+    expect([w.targetLang, w.nativeLang]).toEqual(['ru', 'en']);
+  });
+
+  it('a saved sibling sense (custom_back) gets ITS sense’s romanization and ref', () => {
+    const w = mapWordListItem({ ...CARD, custom_back: 'жилище' }, FWD, FSRS, null, 'ru');
+    expect(w.targetRomanization).toBe('zhilishche');
+    expect(w.targetPronounce).toEqual({ translationId: 'tf', side: 'target', senseKey: 'жилище' });
+  });
+
+  it('rule 5: an override gets no romanization and no speaker ref', () => {
+    const w = mapWordListItem(CARD, FWD, FSRS, 'домик', 'ru');
+    expect(w.target).toBe('домик');
+    expect(w.targetRomanization).toBeUndefined();
+    expect(w.targetPronounce).toBeUndefined();
+  });
+
+  it('a custom_front that isn’t display_source gets no source-side romanization', () => {
+    const w = mapWordListItem({ ...CARD, custom_front: 'жилой дом' }, REV, FSRS, null, 'ru');
+    expect(w.targetRomanization).toBeUndefined();
+  });
+
+  it('legacy rows (romanization never computed) carry none, but still get a ref', () => {
+    const w = mapWordListItem(CARD, { ...FWD, romanization: null }, FSRS, null, 'ru');
+    expect(w.targetRomanization).toBeUndefined();
+    expect(w.targetPronounce).toBeDefined();
+  });
+
+  it('quiz: the back (learning side) carries romanization, language and the ref, both directions', () => {
+    for (const tr of [FWD, REV]) {
+      const c = mapQuizItem(CARD, tr, { ...FSRS, stability: 20 }, 'ru').content;
+      expect(c.backWord).toBe('дом');
+      expect(c.backRomanization).toBe('dom');
+      expect(c.backLang).toBe('ru');
+      expect(c.frontLang).toBe('en');
+      expect(c.frontRomanization).toBeUndefined();
+      expect(c.backPronounce?.translationId).toBe(tr.id);
+    }
+  });
+
+  it('quiz: an override answer has no romanization or speaker', () => {
+    const c = mapQuizItem(CARD, FWD, FSRS, 'ru', 'домик').content;
+    expect(c.backWord).toBe('домик');
+    expect(c.backRomanization).toBeUndefined();
+    expect(c.backPronounce).toBeUndefined();
+  });
+});

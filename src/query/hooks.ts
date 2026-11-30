@@ -2,13 +2,18 @@
 // or derivations directly). Each keys on the dev scenario so DevBadge toggles
 // invalidate + refetch automatically. Mutations (save word, commit quiz) land here
 // as `useMutation` when those screens are built.
-import { useEffect } from 'react';
+import { useCallback, useEffect, useReducer, useSyncExternalStore } from 'react';
 
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { dataSource as ds } from '@/data';
 import type { WordListItem } from '@/data/DataSource';
 import { LookupBusyError } from '@/data/lookupBusy';
+import { isPronounceError } from '@/data/pronounceError';
+import i18n from '@/i18n';
+import * as audio from '@/lib/audio';
+import { pronounceRefKey, type PronounceRef, type PronounceSource } from '@/domain/pronunciation';
+import { useUiStore } from '@/store/uiStore';
 import { commitWithOutbox } from '@/data/outbox';
 import { useLookupCooldown } from '@/store/lookupCooldownStore';
 import { type HomeSnapshot, homeSnapshot } from '@/domain/derive';
@@ -740,4 +745,91 @@ export function useCommitQuizSession() {
       qc.invalidateQueries({ queryKey: ['deckWords'] });
     },
   });
+}
+
+
+// ── Pronunciation (spec 27 §6.3) ─────────────────────────────────────────────
+// 🔒 THE PRESS-ONLY RULE (27 §0, §7). `ds.getPronunciation` is called from ONE
+// place — the mutation below — and a mutation only runs when `press()` calls it.
+// A query would refetch on mount, focus and reconnect, which is exactly what the
+// rule forbids, so this is deliberately NOT a query. pronounceCallsite.test.ts
+// fails CI if getPronunciation is called anywhere else in src/.
+
+/** Session memo of resolved clip URLs, keyed by pronounceRefKey. A second press
+ *  of the same word plays without calling the function again. Module-level on
+ *  purpose: not persisted, not garbage-collected mid-session, gone on relaunch
+ *  (the server cache makes a relaunch's first press cheap anyway). */
+const clipUrls = new Map<string, PronounceSource>();
+/** Presses the server answered 422 (no voice / echo): hide that button for the
+ *  rest of the session instead of offering a press that can never work. */
+const unavailable = new Set<string>();
+
+/** Test hook: forget the session memo between tests. */
+export function __resetPronounceSession() {
+  clipUrls.clear();
+  unavailable.clear();
+}
+
+export type PronounceState = 'idle' | 'loading' | 'playing';
+
+/** One speaker button's state + its press handler. `ref` null/undefined → an
+ *  inert button (callers normally don't render one at all). */
+export function usePronounce(ref: PronounceRef | null | undefined) {
+  const showToast = useUiStore((s) => s.showToast);
+  const key = ref != null ? JSON.stringify(pronounceRefKey(ref)) : null;
+  const playback = useSyncExternalStore(audio.subscribe, audio.getSnapshot, audio.getSnapshot);
+  // Bumped when this key joins `unavailable`, so the button re-renders hidden.
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const fetchClip = useMutation({
+    mutationFn: (r: PronounceRef) => ds.getPronunciation(r),
+    retry: 0, // never retry into a rate limit; the user can press again
+  });
+  const { mutateAsync, isPending } = fetchClip;
+
+  // Unmounting (closing the sheet, leaving the quiz) silences THIS button's clip
+  // only; another button's clip keeps playing.
+  useEffect(() => () => {
+    if (key != null) audio.stop(key);
+  }, [key]);
+
+  const press = useCallback(async () => {
+    if (ref == null || key == null || unavailable.has(key)) return;
+    const now = audio.getSnapshot();
+    if (now.owner === key && now.state !== 'idle') {
+      audio.stop(key); // second tap while playing = stop
+      return;
+    }
+    let source = clipUrls.get(key);
+    if (source == null) {
+      try {
+        source = (await mutateAsync(ref)).url;
+        clipUrls.set(key, source);
+      } catch (e) {
+        if (isPronounceError(e) && e.kind === 'unavailable') {
+          unavailable.add(key);
+          bump();
+          showToast({ variant: 'info', message: i18n.t('pronounce.unavailable') });
+        } else if (isPronounceError(e) && e.kind === 'busy') {
+          showToast({
+            variant: 'warning',
+            message:
+              e.retryAfterSeconds != null
+                ? i18n.t('pronounce.busy', { seconds: e.retryAfterSeconds })
+                : i18n.t('pronounce.busyNoTime'),
+          });
+        } else {
+          showToast({ variant: 'warning', message: i18n.t('pronounce.error') });
+        }
+        return;
+      }
+    }
+    try {
+      await audio.play(source, key);
+    } catch {
+      showToast({ variant: 'warning', message: i18n.t('pronounce.playError') });
+    }
+  }, [ref, key, mutateAsync, showToast]);
+
+  const state: PronounceState = isPending ? 'loading' : key != null && playback.owner === key ? playback.state : 'idle';
+  return { state, press, hidden: key != null && unavailable.has(key) };
 }

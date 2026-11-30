@@ -897,5 +897,17 @@
     "firstSaveBody": "Lexicamp can remind you once a day when words are ready to review. That's what makes them stick.",
     "firstSaveAccept": "Turn on reminders",
     "firstSaveDecline": "Not now"
+  },
+  "pronounce": {
+    "a11y": "Play pronunciation of {{word}}",
+    "a11yHint": "Plays a recording of this word",
+    "busy": "Audio is busy. Try again in {{seconds}}s.",
+    "busyNoTime": "Audio is busy. Try again shortly.",
+    "unavailable": "No audio for this word yet.",
+    "error": "Couldn't load audio. Try again.",
+    "playError": "Couldn't play audio."
+  },
+  "romanization": {
+    "a11y": "Romanization: {{text}}"
   }
 }

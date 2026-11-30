@@ -281,11 +281,11 @@ const QUIZ_SESSION: Omit<QuizCardItem, 'fsrs'>[] = [
   { id: 'q_courage', tierId: 'summit', mode: 'recall', content: { frontWord: 'courage', frontSub: 'Bravery in the face of fear.', frontPrompt: 'Recall the Spanish word.', backWord: 'coraje', backPhonetic: '/koˈɾa.xe/', backPos: 'noun', backExample: 'Enfrentó el reto con coraje.' } },
   // D10 multi-sense pair: same English headword, two RU cards with pre-flip sense
   // hints — exercises the "which variant is this?" disambiguation end-to-end.
-  { id: 'q_togo_vehicle', tierId: 'hc', mode: 'recall', content: { frontWord: 'to go', frontSub: 'as in: ride, drive', frontPrompt: 'Recall the Russian word.', backWord: 'ехать', backPhonetic: '/ˈjexətʲ/', backPos: 'verb', backExample: 'Мы едем в город на машине.' } },
-  { id: 'q_togo_foot', tierId: 'hc', mode: 'recall', content: { frontWord: 'to go', frontSub: 'as in: walk', frontPrompt: 'Recall the Russian word.', backWord: 'идти', backPhonetic: '/ɪtʲˈtʲi/', backPos: 'verb', backExample: 'Мы идём в парк пешком.' } },
+  { id: 'q_togo_vehicle', tierId: 'hc', mode: 'recall', content: { frontWord: 'to go', frontSub: 'as in: ride, drive', frontPrompt: 'Recall the Russian word.', backWord: 'ехать', frontLang: 'en', backLang: 'ru', backRomanization: "yekhat'", backPronounce: { translationId: 'mock-t:ехать', side: 'target' }, backPhonetic: '/ˈjexətʲ/', backPos: 'verb', backExample: 'Мы едем в город на машине.' } },
+  { id: 'q_togo_foot', tierId: 'hc', mode: 'recall', content: { frontWord: 'to go', frontSub: 'as in: walk', frontPrompt: 'Recall the Russian word.', backWord: 'идти', frontLang: 'en', backLang: 'ru', backRomanization: "idti", backPronounce: { translationId: 'mock-t:идти', side: 'target' }, backPhonetic: '/ɪtʲˈtʲi/', backPos: 'verb', backExample: 'Мы идём в парк пешком.' } },
   // Long + multi-word recall test: RU "speed bump" is literally "lying policeman".
   // Verifies horizontal scroll + edge fade + focus traversal + spaces (multi-word).
-  { id: 'q_speedbump', tierId: 'summit', mode: 'recall', content: { frontWord: 'speed bump / hump', frontSub: 'A raised ridge in a road to slow traffic.', frontPrompt: 'Recall the Russian phrase.', backWord: 'лежачий полицейский', backPhonetic: '/lʲɪˈʐatɕɪj pəlʲɪˈtsɛjskʲɪj/', backPos: 'noun', backExample: 'Впереди лежачий полицейский — сбавь скорость.' } },
+  { id: 'q_speedbump', tierId: 'summit', mode: 'recall', content: { frontWord: 'speed bump / hump', frontSub: 'A raised ridge in a road to slow traffic.', frontPrompt: 'Recall the Russian phrase.', backWord: 'лежачий полицейский', frontLang: 'en', backLang: 'ru', backRomanization: "lezhachiy politseyskiy", backPronounce: { translationId: 'mock-t:лежачий полицейский', side: 'target' }, backPhonetic: '/lʲɪˈʐatɕɪj pəlʲɪˈtsɛjskʲɪj/', backPos: 'noun', backExample: 'Впереди лежачий полицейский — сбавь скорость.' } },
 ];
 
 // A pool of real ES(native/headword) → EN(target) pairs. Sized to cover the largest
@@ -606,6 +606,9 @@ export const SMOKE_FIXTURES = {
 
 const scenario = () => useDevStore.getState();
 
+/** The mock pronunciation clip: 13 silent MP3 frames (27 §6.2). */
+const MOCK_SILENCE: number = require('../../assets/audio/mock-silence.mp3');
+
 // In-memory notification prefs (03 onboarding defaults).
 const mockPrefs: NotificationPrefs = { enabled: true, frequency: 'daily', windows: [{ time: '09:00' }], minDueToNotify: 1, days: [0, 1, 2, 3, 4, 5, 6] };
 
@@ -658,6 +661,12 @@ export const mockDataSource: DataSource = {
     // (_targetTerm: per-sense examples, 2026-07-17 — mock serves the same
     // sentence for any sense; the real per-sense behavior lives server-side.)
     return translationId === 'mock-t:fly' ? [FLY_EXAMPLE] : [];
+  },
+  async getPronunciation(_ref) {
+    // 🔒 Press-only, like the real source (27 §7). The smoke build and Maestro
+    // run on this source, so it must never touch the network: a bundled 0.3 s
+    // silent MP3 stands in for every clip (assets/audio/mock-silence.mp3).
+    return { url: MOCK_SILENCE, cached: true };
   },
   async getProfile() {
     return { ...PROFILE, targetLang: mockActiveLang as Profile['targetLang'], displayName: mockDisplayName, timezone: mockTimezone, username: mockUsername, usernameChanges: mockUsernameChanges };

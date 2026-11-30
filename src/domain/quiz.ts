@@ -4,7 +4,8 @@
 // session completion (FSRS recompute happens client-side at commit — `ts-fsrs` later).
 import type { TierId } from '@/theme/tiers';
 
-import type { CardFsrsState, Rating } from './types';
+import type { PronounceRef } from './pronunciation';
+import type { CardFsrsState, Rating, LanguageCode } from './types';
 
 /** The quiz-length ladder (Casey, 2026-07-16): a doubling set. 20 = Standard =
  *  the recommended default AND the free-tier pin. Lives in the domain so the
@@ -33,6 +34,21 @@ export interface QuizCardContent {
    *  translation supports). Optional — legacy cards and providers that yield no
    *  paired sentence have only the target side. */
   backExampleNative?: string;
+  /** Languages of the two faces (27 §3). Since the 2026-11-25 orientation fix
+   *  the front is always the native side and the back the learning side, so the
+   *  front never gets a speaker (R3: audio is for the learning language only). */
+  frontLang?: LanguageCode;
+  backLang?: LanguageCode;
+  /** Raw Latin readings from the cache row (27 §4), oriented with the faces.
+   *  NOT pre-filtered: the screen applies domain/pronunciation#shouldRomanize
+   *  (native-language exclusion, the R6 pref) and rule 2 (nothing about the
+   *  answer on a recall front). Absent when never computed, Latin, or the back
+   *  shows the user's override text. */
+  frontRomanization?: string;
+  backRomanization?: string;
+  /** Press ref for the back word's speaker (27 §6.1). Absent when the back
+   *  shows override text (rule 5); speakability is still decided at render. */
+  backPronounce?: PronounceRef;
 }
 
 export interface QuizCardItem {
