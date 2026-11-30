@@ -16,7 +16,7 @@
 // SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are injected by the platform.
 // @ts-ignore — Deno npm: specifier resolved at runtime, not by TS tooling.
 import { createClient } from '@supabase/supabase-js';
-import { buildSsml, hashInput, resolveSpeech, voiceLocale, type PronounceRow } from '../_shared/pronounce.ts';
+import { buildSsml, hashInput, resolveSpeech, SILENCE, speechEndSeconds, trimMp3Tail, voiceLocale, type PronounceRow } from '../_shared/pronounce.ts';
 
 declare const Deno: {
   env: { get(key: string): string | undefined };
@@ -28,10 +28,13 @@ const EVENT = 'pronunciation_generated';
 
 // Rate limits — Azure path ONLY (cache hits are free and never throttled).
 // Counted from study_events like translate/examples. The per-minute global cap is
-// sized under the Speech F0 request quota (27 R5); raise it to ~60 on S0.
+// sized under the Speech F0 request quota (27 R5). Since v3 each new clip costs
+// TWO Azure requests (MP3 + the PCM guide for the tail trim), so 9/min keeps us
+// at ≤18 requests/min — check-silence.ts drew F0 429s on a ~28-request burst.
+// Raise to ~30 on S0.
 const RATE_LIMIT_PER_MINUTE = 20; // per user
 const RATE_LIMIT_PER_HOUR = 200; // per user
-const GLOBAL_LIMIT_PER_MINUTE = 15; // all users — F0 guard
+const GLOBAL_LIMIT_PER_MINUTE = 9; // all users — F0 guard (2 Azure calls per clip)
 const GLOBAL_LIMIT_PER_HOUR = 600; // all users
 
 /** Azure TTS budget. The user pressed play and is waiting. */
@@ -162,19 +165,22 @@ Deno.serve(async (req: Request) => {
 
   // 7. Synthesize. The first line in this function that can spend money.
   const region = Deno.env.get('AZURE_SPEECH_REGION') ?? '';
-  let audio: Uint8Array;
-  try {
-    const res = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+  const ssml = buildSsml(voice, text);
+  const synth = (format: string) =>
+    fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
       method: 'POST',
       headers: {
         'Ocp-Apim-Subscription-Key': Deno.env.get('AZURE_SPEECH_KEY') ?? '',
         'Content-Type': 'application/ssml+xml',
-        'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3',
+        'X-Microsoft-OutputFormat': format,
         'User-Agent': 'lexicamp-pronounce',
       },
-      body: buildSsml(voice, text),
+      body: ssml,
       signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
     });
+  let audio: Uint8Array;
+  try {
+    const res = await synth('audio-24khz-48kbitrate-mono-mp3');
     if (!res.ok) {
       const kind = await azureFailure(res);
       if (kind === 'busy') return tooMany('service_busy', AZURE_BUSY_RETRY_S);
@@ -188,6 +194,27 @@ Deno.serve(async (req: Request) => {
   if (audio.byteLength === 0 || audio.byteLength > MAX_CLIP_BYTES) {
     console.error(JSON.stringify({ at: 'azure', op: 'tts', kind: 'error', httpStatus: 200, azureCode: 'bad_size', azureMessage: String(audio.byteLength) }));
     return json({ error: 'pronunciation unavailable', reason: 'upstream' }, 503);
+  }
+
+  // 7b. Trim Azure's trailing padding (v3, 27 §13). The MP3's silent tail is
+  //     encoded noise, so the end of speech is found in a PCM rendering of the
+  //     same SSML instead, and the MP3 is cut on a frame boundary just after it.
+  //     Best effort: ANY failure here (429, timeout, odd bytes) keeps the
+  //     untrimmed clip — a padded clip beats no clip.
+  try {
+    const pcmRes = await synth('riff-24khz-16bit-mono-pcm');
+    if (pcmRes.ok) {
+      const end = speechEndSeconds(new Uint8Array(await pcmRes.arrayBuffer()));
+      if (end != null) {
+        const before = audio.byteLength;
+        audio = trimMp3Tail(audio, end + SILENCE.trailingMs / 1000);
+        console.log(JSON.stringify({ at: 'pronounce', op: 'trim', before, after: audio.byteLength, speechEndMs: Math.round(end * 1000) }));
+      }
+    } else {
+      console.error(JSON.stringify({ at: 'azure', op: 'tts-pcm', kind: pcmRes.status === 429 ? 'busy' : 'error', httpStatus: pcmRes.status, azureCode: null, azureMessage: 'kept untrimmed clip' }));
+    }
+  } catch (e) {
+    console.error(JSON.stringify({ at: 'azure', op: 'tts-pcm', kind: 'error', httpStatus: null, azureCode: 'network', azureMessage: e instanceof Error ? e.name : '' }));
   }
 
   // 8. Upload. upsert:false — a conflict means a concurrent first press of the
