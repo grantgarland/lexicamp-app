@@ -7,19 +7,24 @@
 // directly (src/data/__tests__/pronounce.test.ts). Keep it import-free: a test
 // importing this file pulls it into `tsc`, which rejects `.ts` import paths.
 
-/** SSML template version — part of every clip's hash. Bump it when the voice,
- *  rate (27 R7) or template changes, and new presses regenerate cleanly instead
- *  of mixing old and new clips. Old clips are orphaned, which is harmless.
- *  v1 (2026-11-25): bare <voice>. v2 (2026-11-30): exact leading/trailing
- *  silence — see SILENCE below. */
-export const SSML_VERSION = 'v2';
+/** Clip version — part of every clip's hash. Bump it when the voice, rate
+ *  (27 R7), SSML template OR the post-processing changes, so new presses
+ *  regenerate cleanly instead of being served an older clip from the cache.
+ *  Old clips are orphaned, which is harmless.
+ *  v1 (2026-11-25): bare <voice>.
+ *  v2 (2026-11-30): exact leading/trailing silence — honoured for only SOME words.
+ *  v3 (2026-11-30): v2 + the trailing silence trimmed server-side (trimMp3Tail). */
+export const SSML_VERSION = 'v3';
 
 /** Azure pads every short utterance to a fixed 1.872 s: ~0.22 s of silence
  *  before the word and 1.1–1.3 s after it (measured on decoded v1 clips, 27
  *  §13). That delays the sound after a press and keeps the button "playing"
- *  long after the word ends. `mstts:silence` with the `-exact` types replaces
- *  the padding outright (the non-exact types only ever ADD silence). A short
- *  tail keeps the word's release from being clipped. */
+ *  long after the word ends. `mstts:silence` with the `-exact` types should
+ *  replace the padding, but check-silence.ts showed Azure honours it for only
+ *  some words (дом, house: yes; друг, горы, la mosca: no — deterministic, and
+ *  the same in raw PCM). So it stays as a best effort, and the tail is ALSO
+ *  trimmed server-side: see speechEndSeconds + trimMp3Tail. A short tail keeps
+ *  the word's release from being clipped. */
 export const SILENCE = { leadingMs: 50, trailingMs: 150 } as const;
 
 /** Azure AI Speech voice per language (27 §5.2), or null = no speaker button.
@@ -155,3 +160,106 @@ export function resolveSpeech(row: PronounceRow | null, side: unknown, senseKey?
   if (voice == null) return { ok: false, status: 422, error: 'not speakable', reason: 'no_voice' };
   return { ok: true, text: text.normalize('NFC'), lang, voice };
 }
+
+// ── Trailing-silence trim (v3) ───────────────────────────────────────────────
+// The MP3's "silent" tail is low-level noise the encoder still spends bits on,
+// so it can't be found in the MP3 itself. Instead the function also asks Azure
+// for the same SSML as raw PCM, finds where speech ends there, and cuts the MP3
+// at the matching frame boundary. Cutting from the END is safe for MP3 (a frame
+// may borrow bits from EARLIER frames via the bit reservoir, never later ones);
+// the short leading silence is left alone for the same reason.
+
+/** Speech counts as over once samples stay under this fraction of the peak. */
+export const SPEECH_THRESHOLD = 0.05;
+/** MP3 starts later than PCM (encoder/decoder delay ≈ 52 ms measured: 1.872 s
+ *  MP3 vs 1.820 s PCM for the same padded word). Added to the cut point so the
+ *  trim can never eat into the word. */
+export const MP3_OFFSET_SEC = 0.06;
+
+/** End of speech, in seconds, in a RIFF/WAVE 16-bit PCM clip (the
+ *  `riff-24khz-16bit-mono-pcm` format). null if the bytes aren't a WAVE file we
+ *  understand or contain no sound — callers then keep the untrimmed MP3. */
+export function speechEndSeconds(wav: Uint8Array): number | null {
+  if (wav.length < 44) return null;
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const tag = (o: number) => String.fromCharCode(wav[o], wav[o + 1], wav[o + 2], wav[o + 3]);
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+  let sampleRate = 0;
+  let channels = 0;
+  let bits = 0;
+  let off = 12;
+  while (off + 8 <= wav.length) {
+    const id = tag(off);
+    const size = view.getUint32(off + 4, true);
+    const body = off + 8;
+    if (id === 'fmt ') {
+      channels = view.getUint16(body + 2, true);
+      sampleRate = view.getUint32(body + 4, true);
+      bits = view.getUint16(body + 14, true);
+    } else if (id === 'data') {
+      if (bits !== 16 || channels < 1 || sampleRate <= 0) return null;
+      const end = Math.min(body + size, wav.length);
+      const frameBytes = 2 * channels;
+      const n = Math.floor((end - body) / frameBytes);
+      let peak = 0;
+      for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(view.getInt16(body + i * frameBytes, true)));
+      if (peak === 0) return null;
+      const threshold = peak * SPEECH_THRESHOLD;
+      for (let i = n - 1; i >= 0; i--) {
+        if (Math.abs(view.getInt16(body + i * frameBytes, true)) > threshold) return i / sampleRate;
+      }
+      return null;
+    }
+    off = body + size + (size % 2); // chunks are word-aligned
+  }
+  return null;
+}
+
+/** Byte offset just past each MPEG audio (Layer III) frame, in order, after an
+ *  optional ID3v2 tag. Stops at the first byte that isn't a frame header, so
+ *  trailing junk is never counted. Also returns seconds per frame. */
+export function mp3FrameEnds(mp3: Uint8Array): { ends: number[]; frameSec: number } | null {
+  let i = 0;
+  if (mp3.length >= 10 && mp3[0] === 0x49 && mp3[1] === 0x44 && mp3[2] === 0x33) {
+    i = 10 + (((mp3[6] & 0x7f) << 21) | ((mp3[7] & 0x7f) << 14) | ((mp3[8] & 0x7f) << 7) | (mp3[9] & 0x7f));
+  }
+  // kbps by [mpeg1 ? 0 : 1][index], Layer III
+  const BITRATES = [
+    [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+    [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+  ];
+  const RATES: Record<number, number[]> = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+  const ends: number[] = [];
+  let frameSec = 0;
+  while (i + 4 <= mp3.length) {
+    if (mp3[i] !== 0xff || (mp3[i + 1] & 0xe0) !== 0xe0) break;
+    const version = (mp3[i + 1] >> 3) & 3; // 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5
+    const layer = (mp3[i + 1] >> 1) & 3; // 1 = Layer III
+    const brIndex = mp3[i + 2] >> 4;
+    const srIndex = (mp3[i + 2] >> 2) & 3;
+    const padding = (mp3[i + 2] >> 1) & 1;
+    if (version === 1 || layer !== 1 || brIndex === 0 || brIndex === 15 || srIndex === 3) break;
+    const mpeg1 = version === 3;
+    const bitrate = BITRATES[mpeg1 ? 0 : 1][brIndex] * 1000;
+    const rate = RATES[version][srIndex];
+    const size = Math.floor(((mpeg1 ? 144 : 72) * bitrate) / rate) + padding;
+    if (size <= 4 || i + size > mp3.length) break;
+    frameSec = (mpeg1 ? 1152 : 576) / rate;
+    i += size;
+    ends.push(i);
+  }
+  return ends.length > 0 ? { ends, frameSec } : null;
+}
+
+/** Cut the MP3 just after `cutSec` (+ the MP3 offset), on a frame boundary.
+ *  Returns the original bytes whenever anything is off — a failed trim must
+ *  never cost the user their clip. */
+export function trimMp3Tail(mp3: Uint8Array, cutSec: number): Uint8Array {
+  if (!(cutSec > 0)) return mp3;
+  const parsed = mp3FrameEnds(mp3);
+  if (parsed == null) return mp3;
+  const keep = Math.ceil((cutSec + MP3_OFFSET_SEC) / parsed.frameSec) + 1; // +1: decoder overlap
+  if (keep >= parsed.ends.length) return mp3;
+  return mp3.slice(0, parsed.ends[keep - 1]);
+}
+

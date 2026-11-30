@@ -8,12 +8,16 @@ import { join } from 'node:path';
 import { LANGUAGES } from '@/constants/languages';
 
 import {
+  MP3_OFFSET_SEC,
   SILENCE,
   SSML_VERSION,
   VOICE_FOR,
   buildSsml,
   hashInput,
+  mp3FrameEnds,
   resolveSpeech,
+  speechEndSeconds,
+  trimMp3Tail,
   voiceLocale,
   xmlEscape,
   type PronounceRow,
@@ -93,10 +97,11 @@ describe('clip key + SSML', () => {
   });
 
   it('the hash input carries the template version, the voice and the NFC text', () => {
-    // v2 (2026-11-30): the silence-trimmed template. Bumping the version is what
-    // keeps a v2 press from being served a padded v1 clip from the cache.
-    expect(SSML_VERSION).toBe('v2');
-    expect(hashInput('ru-RU-SvetlanaNeural', 'дом')).toBe('v2|ru-RU-SvetlanaNeural|дом');
+    // v3 (2026-11-30): v2's exact-silence SSML + the server-side tail trim.
+    // Bumping the version is what keeps a press from being served an older,
+    // padded clip from the cache.
+    expect(SSML_VERSION).toBe('v3');
+    expect(hashInput('ru-RU-SvetlanaNeural', 'дом')).toBe('v3|ru-RU-SvetlanaNeural|дом');
     expect(hashInput('x', 'café')).toBe(hashInput('x', 'café'));
   });
 
@@ -171,9 +176,25 @@ describe('pronounce handler ordering (27 §5.4)', () => {
   it('keeps the spec’s caps and the B15 429 contract', () => {
     expect(fn).toMatch(/const RATE_LIMIT_PER_MINUTE = 20;/);
     expect(fn).toMatch(/const RATE_LIMIT_PER_HOUR = 200;/);
-    expect(fn).toMatch(/const GLOBAL_LIMIT_PER_MINUTE = 15;/);
+    // v3: two Azure calls per new clip (MP3 + PCM guide) → 9/min stays under F0.
+    expect(fn).toMatch(/const GLOBAL_LIMIT_PER_MINUTE = 9;/);
     expect(fn).toMatch(/const GLOBAL_LIMIT_PER_HOUR = 600;/);
     expect(fn).toMatch(/\{ 'Retry-After': String\(retryAfterSeconds\) \}/);
+  });
+
+  it('v3 trim: PCM guide after the MP3, before storing, and a failed trim keeps the clip', () => {
+    const mp3Call = at("await synth('audio-24khz-48kbitrate-mono-mp3')");
+    const pcmCall = at("await synth('riff-24khz-16bit-mono-pcm')");
+    const trim = at('audio = trimMp3Tail(audio, end + SILENCE.trailingMs / 1000);');
+    const upload = at('.upload(path, audio');
+    expect(mp3Call).toBeLessThan(pcmCall);
+    expect(pcmCall).toBeLessThan(trim);
+    expect(trim).toBeLessThan(upload);
+    // The PCM step is wrapped so it can never return an error to the user.
+    const block = fn.slice(pcmCall - 200, upload);
+    expect(block).toMatch(/try \{/);
+    expect(block).toMatch(/kept untrimmed clip/);
+    expect(block).not.toMatch(/return json\(/);
   });
 
   it('never logs the Speech key or the request headers', () => {
@@ -198,5 +219,88 @@ describe('only pronounce talks to Azure Speech', () => {
       return /AZURE_SPEECH_|tts\.speech\.microsoft\.com/.test(src);
     });
     expect(offenders).toEqual([]);
+  });
+});
+
+// ── v3 trailing-silence trim ─────────────────────────────────────────────────
+/** A RIFF/WAVE 16-bit mono file: `loud` samples at amplitude 10000 starting at
+ *  `at`, the rest near-silent noise (±100), `total` samples at `rate` Hz. */
+function wav(total: number, at: number, loud: number, rate = 24000): Uint8Array {
+  const data = new Uint8Array(total * 2);
+  const v = new DataView(data.buffer);
+  for (let i = 0; i < total; i++) v.setInt16(i * 2, i >= at && i < at + loud ? (i % 2 ? 10000 : -10000) : (i % 7) - 3, true);
+  const head = new Uint8Array(44);
+  const h = new DataView(head.buffer);
+  const put = (o: number, t: string) => [...t].forEach((c, k) => (head[o + k] = c.charCodeAt(0)));
+  put(0, 'RIFF'); h.setUint32(4, 36 + data.length, true); put(8, 'WAVE');
+  put(12, 'fmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true);
+  put(36, 'data'); h.setUint32(40, data.length, true);
+  const out = new Uint8Array(44 + data.length);
+  out.set(head); out.set(data, 44);
+  return out;
+}
+/** `n` MPEG-2 Layer III frames, 24 kHz mono 48 kbps: 144 bytes and 24 ms each. */
+const mp3 = (n: number) => {
+  const f = new Uint8Array(144);
+  f.set([0xff, 0xf3, 0x64, 0xc0]);
+  const out = new Uint8Array(144 * n);
+  for (let i = 0; i < n; i++) out.set(f, i * 144);
+  return out;
+};
+
+describe('speechEndSeconds (PCM guide)', () => {
+  it('finds the last sample above 5% of the peak', () => {
+    // 1.82 s clip, speech from 0.2 s to 0.7 s, padded silence after — Azure's shape.
+    expect(speechEndSeconds(wav(43680, 4800, 12000))!).toBeCloseTo(0.7, 3);
+  });
+
+  it('ignores low-level noise in the padding', () => {
+    expect(speechEndSeconds(wav(24000, 0, 2400))!).toBeCloseTo(0.1, 3);
+  });
+
+  it('null for silence, non-WAVE bytes, or a format it doesn’t read', () => {
+    const silent = wav(24000, 0, 0);
+    silent.fill(0, 44); // digital silence: every sample 0
+    expect(speechEndSeconds(silent)).toBeNull();
+    expect(speechEndSeconds(mp3(3))).toBeNull();
+    expect(speechEndSeconds(new Uint8Array(10))).toBeNull();
+    const eightBit = wav(1000, 0, 500);
+    new DataView(eightBit.buffer).setUint16(34, 8, true);
+    expect(speechEndSeconds(eightBit)).toBeNull();
+  });
+});
+
+describe('mp3FrameEnds / trimMp3Tail', () => {
+  it('walks Azure’s frame layout: 24 ms frames, 144 bytes each', () => {
+    const r = mp3FrameEnds(mp3(78))!;
+    expect(r.ends).toHaveLength(78);
+    expect(r.frameSec).toBeCloseTo(0.024, 6);
+    expect(r.ends[0]).toBe(144);
+  });
+
+  it('skips an ID3v2 tag and stops at trailing junk', () => {
+    const id3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 6, 1, 2, 3, 4, 5, 6]);
+    const bytes = new Uint8Array([...id3, ...mp3(5), 0, 0, 0, 0, 0]);
+    expect(mp3FrameEnds(bytes)!.ends).toHaveLength(5);
+  });
+
+  it('cuts on a frame boundary just after speech end + tail + the MP3 offset', () => {
+    const clip = mp3(78); // 1.872 s, like a padded Azure clip
+    const cut = 0.616 + SILENCE.trailingMs / 1000;
+    const out = trimMp3Tail(clip, cut);
+    const keep = Math.ceil((cut + MP3_OFFSET_SEC) / 0.024) + 1;
+    expect(out.length).toBe(keep * 144);
+    expect(out.length % 144).toBe(0);
+    expect(out.length).toBeLessThan(clip.length);
+  });
+
+  it('never makes things worse: returns the original when there is nothing to cut or it can’t parse', () => {
+    const short = mp3(10);
+    expect(trimMp3Tail(short, 5)).toBe(short); // cut point beyond the end
+    expect(trimMp3Tail(short, 0)).toBe(short);
+    expect(trimMp3Tail(short, NaN)).toBe(short);
+    const junk = new Uint8Array(500);
+    expect(trimMp3Tail(junk, 0.2)).toBe(junk);
   });
 });
