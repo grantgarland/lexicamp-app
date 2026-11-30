@@ -7,10 +7,14 @@ import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanim
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { useTranslation } from '@/i18n';
+import type { PronounceRef } from '@/domain/pronunciation';
+
 import { Card } from './Card';
 import { InlineNote } from './InlineNote';
 import { ScrollIntoView } from './ScrollIntoView';
 import { IconArrowRight, IconBook, IconCheck, IconChevronDown, IconInfo, IconLock, IconPencil, IconTrash } from './icons';
+import { PronounceButton } from './PronounceButton';
+import { Romanization } from './Romanization';
 import { RawText as RNText } from './Text';
 
 export interface TranslationExample {
@@ -33,10 +37,19 @@ export interface Translation {
   saveable?: boolean;
   /** Inline reason shown when `saveable` is false. */
   noticeText?: string;
+  /** Latin reading of `word` (27 §4), already filtered by the caller. */
+  romanization?: string;
+  /** Speaker for this sense (27 §3): set only for the learning language. */
+  pronounce?: PronounceRef;
 }
 export interface TranslationResult {
   sourceText: string;
+  /** The line under the headword: romanization for a non-Latin headword (27),
+   *  '' otherwise (IPA is lexical enrichment's, 3.6). */
   phonetic: string;
+  /** Speaker for the headword (27 §3): set only when it's in the learning
+   *  language (a target→native search). */
+  headwordPronounce?: PronounceRef;
   pos: string;
   translations: Translation[];
 }
@@ -125,8 +138,21 @@ export function TranslationCard({
             <RNText style={styles.posChipText}>{result.pos}</RNText>
           </View>
         </View>
-        <RNText style={styles.headword}>{result.sourceText}</RNText>
-        <RNText style={styles.phonetic}>{result.phonetic}</RNText>
+        {result.headwordPronounce != null ? (
+          <View style={styles.wordRow}>
+            <RNText style={[styles.headword, styles.wordShrink]}>{result.sourceText}</RNText>
+            <PronounceButton pronounce={result.headwordPronounce} word={result.sourceText} testID="pronounce-result-headword" />
+          </View>
+        ) : (
+          <RNText style={styles.headword}>{result.sourceText}</RNText>
+        )}
+        {/* The phonetic line keeps its exact old geometry when empty (Latin
+            headwords); a romanization takes the same slot and style (27 §6.5). */}
+        {result.phonetic !== '' ? (
+          <Romanization text={result.phonetic} testID="result-romanization" />
+        ) : (
+          <RNText style={styles.phonetic}>{result.phonetic}</RNText>
+        )}
       </View>
 
       <Animated.View style={styles.accordion} layout={LinearTransition.duration(240)}>
@@ -212,6 +238,7 @@ function TranslationItem({
           <Pressable onPress={onExpand} style={styles.collapsed} accessibilityRole="button">
             <View style={styles.collapsedLeft}>
               <RNText style={styles.collapsedWord}>{translation.word}</RNText>
+              <Romanization text={translation.romanization} size="sm" style={styles.collapsedRomanization} />
               <RNText style={styles.collapsedPos}>{translation.pos}</RNText>
             </View>
             <IconChevronDown size={14} color={theme.color.textFaint} />
@@ -221,7 +248,15 @@ function TranslationItem({
         <Animated.View key="expanded" entering={FadeIn.duration(220)} exiting={FadeOut.duration(120)} style={styles.expanded}>
           <View style={styles.expandedHead}>
             <RNText style={styles.eyebrow}>{t('translationCard.currentWord')}</RNText>
-            <RNText style={styles.expandedWord}>{translation.word}</RNText>
+            {translation.pronounce != null ? (
+              <View style={styles.wordRow}>
+                <RNText style={[styles.expandedWord, styles.wordShrink]}>{translation.word}</RNText>
+                <PronounceButton pronounce={translation.pronounce} word={translation.word} size="sm" tone="glass" testID="pronounce-result-sense" />
+              </View>
+            ) : (
+              <RNText style={styles.expandedWord}>{translation.word}</RNText>
+            )}
+            <Romanization text={translation.romanization} style={styles.expandedRomanization} testID="result-sense-romanization" />
             <RNText style={[styles.expandedPos, { marginBottom: translation.example != null || canRequestExample ? 12 : 0 }]}>{translation.pos}</RNText>
           </View>
 
@@ -367,6 +402,10 @@ const styles = StyleSheet.create((theme) => {
     posChipText: { fontFamily: fonts.sans.semibold, fontSize: 11, letterSpacing: 0.3, color: color.textMuted },
     headword: { fontFamily: fonts.serif.semibold, fontSize: 36, color: color.textStrong, marginBottom: 5 },
     phonetic: { fontFamily: fonts.mono.regular, fontSize: 13, color: color.textMuted, letterSpacing: 0.4 },
+    // 27 §6.5: a word + its speaker. The word wraps; the button stays centred on
+    // the row and never pushes the word off-screen.
+    wordRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    wordShrink: { flexShrink: 1 },
 
     accordion: { borderTopWidth: theme.borderWidth.thin, borderTopColor: color.divider },
 
@@ -382,6 +421,8 @@ const styles = StyleSheet.create((theme) => {
     collapsedLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     collapsedWord: { fontFamily: fonts.serif.regular, fontSize: 17, color: color.textBody },
     collapsedPos: { fontFamily: fonts.mono.regular, fontSize: 10, color: color.textFaint },
+    // Gives way first on a narrow row, so the word and POS stay readable.
+    collapsedRomanization: { flexShrink: 1, minWidth: 0 },
 
     expanded: {
       borderTopWidth: theme.borderWidth.thin,
@@ -402,6 +443,7 @@ const styles = StyleSheet.create((theme) => {
     },
     expandedWord: { fontFamily: fonts.serif.semibold, fontSize: 28, color: color.textStrong, marginBottom: 4 },
     expandedPos: { fontFamily: fonts.mono.regular, fontSize: 11, color: color.textMuted },
+    expandedRomanization: { marginBottom: 4 },
 
     exampleBox: {
       marginHorizontal: 18,

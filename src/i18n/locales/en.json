@@ -522,6 +522,8 @@
     "studyReminders": "Study Reminders",
     "quizLength": "Quiz Length",
     "cardsPerSession": "{{count}} cards per session",
+    "showRomanization": "Show romanization",
+    "showRomanizationHint": "Latin letters under words in other scripts",
     "subscription": "Subscription",
     "premiumPlan": "Premium",
     "activeUntil": "Your plan is active until {{date}}",

@@ -43,6 +43,9 @@ interface PrefsState {
   locale: AppLocale;
   /** Cards per study session (premium-selectable; free tier pinned to QUIZ_LENGTH_FREE). */
   quizLength: number;
+  /** Settings → Show romanization (spec 27 R6). Device pref, default ON:
+   *  intermediate learners of ja/zh/ko want to wean off the Latin reading. */
+  showRomanization: boolean;
   /** Home "How Lexicamp works" card dismissed (17 §H3). Content stays reachable in Settings. */
   eduCardDismissed: boolean;
   /** First-run walkthrough completed or skipped (18 §F2) — the tour never auto-fires twice. */
@@ -66,6 +69,7 @@ interface PrefsState {
   /** Switch the UI language at runtime; drives react-i18next re-renders. */
   setLocale: (locale: AppLocale) => void;
   setQuizLength: (n: number) => void;
+  setShowRomanization: (v: boolean) => void;
   setEduCardDismissed: (v: boolean) => void;
   setWalkthroughDone: (v: boolean) => void;
   setNotifPromptSeen: (v: boolean) => void;
@@ -81,6 +85,7 @@ export const usePrefsStore = create<PrefsState>()(
       recentsByUser: {},
       locale: i18n.language as AppLocale,
       quizLength: QUIZ_LENGTH_DEFAULT,
+      showRomanization: true,
       eduCardDismissed: false,
       walkthroughDone: false,
       notifPromptSeen: false,
@@ -92,6 +97,7 @@ export const usePrefsStore = create<PrefsState>()(
         set({ locale });
       },
       setQuizLength: (quizLength) => set({ quizLength }),
+      setShowRomanization: (showRomanization) => set({ showRomanization }),
       setEduCardDismissed: (eduCardDismissed) => set({ eduCardDismissed }),
       setWalkthroughDone: (walkthroughDone) => set({ walkthroughDone }),
       setNotifPromptSeen: (notifPromptSeen) => set({ notifPromptSeen }),
@@ -130,6 +136,8 @@ export const usePrefsStore = create<PrefsState>()(
         searchDirection: s.searchDirection,
         recentsByUser: s.recentsByUser,
         quizLength: s.quizLength,
+        // Absent in pre-27 persisted state → the default (true) applies on merge.
+        showRomanization: s.showRomanization,
         eduCardDismissed: s.eduCardDismissed,
         walkthroughDone: s.walkthroughDone,
         // Both MUST persist: an un-persisted `reviewAskedAt` would re-request

@@ -1,0 +1,52 @@
+# Pronunciation speaker (spec 27 §9.4) — the press path end to end on the mock
+# DataSource: look up a word, press the sense's speaker, and confirm nothing
+# went wrong. The mock's getPronunciation returns a bundled 0.3 s SILENT clip
+# (assets/audio/mock-silence.mp3), so this flow never touches the network and
+# makes no sound. What it proves on a device:
+#   • the speaker renders where 27 §3 says (the expanded LEARNING-language sense:
+#     the mock profile is EN → ES, so 'volar' gets one)
+#   • a press reaches expo-audio and plays without an error toast
+#   • the button survives the press (a 422 would hide it; the mock never 422s)
+#
+# Selectors: tap by testID, never by the speaker's label — its accessibility
+# label is "Play pronunciation of {word}" and changes with the word.
+#
+# ⚠️ The press-only rule (27 §7) is proven in jest, not here: Maestro can't see
+# network calls. This flow is the "does the button work on a device" half.
+#
+# Run locally: maestro test .maestro/pronounce.yaml
+appId: com.lexicamp.app
+tags:
+  - candidate
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: '(?i)Word Mastery'
+    timeout: 20000
+
+# ── Open search and look up the 'fly' fixture (volar / la mosca) ─────────────
+- tapOn:
+    id: 'fab-search'
+- tapOn:
+    id: 'search-input'
+- inputText: 'fly'
+- extendedWaitUntil:
+    visible: 'volar'
+    timeout: 10000
+# Blur without navigating — see word-capture.yaml for why not hideKeyboard.
+- pressKey: Enter
+
+# ── The expanded sense carries the speaker; press it ─────────────────────────
+- assertVisible:
+    id: 'pronounce-result-sense'
+- tapOn:
+    id: 'pronounce-result-sense'
+# Give the silent clip time to load and finish (0.3 s) before asserting.
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertNotVisible: "Couldn't load audio. Try again."
+- assertNotVisible: "Couldn't play audio."
+- assertNotVisible: 'No audio for this word yet.'
+- assertVisible:
+    id: 'pronounce-result-sense'

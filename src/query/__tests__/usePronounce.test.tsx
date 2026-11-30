@@ -10,16 +10,16 @@ import type { PronounceRef } from '@/domain/pronunciation';
 
 const mockGetPronunciation = jest.fn();
 jest.mock('@/data', () => ({ dataSource: { getPronunciation: (...a: unknown[]) => mockGetPronunciation(...a) } }));
-// hooks.ts imports these for OTHER hooks; keep the native/Supabase graph out.
-jest.mock('@/auth/session', () => ({ useSession: () => ({ session: null }) }));
-jest.mock('@/data/outbox', () => ({ commitWithOutbox: jest.fn() }));
+
+
+
 
 const mockShowToast = jest.fn();
 jest.mock('@/store/uiStore', () => ({
   useUiStore: (sel: (s: { showToast: typeof mockShowToast }) => unknown) => sel({ showToast: mockShowToast }),
 }));
 
-import { __resetPronounceSession, usePronounce } from '@/query/hooks';
+import { __resetPronounceSession, usePronounce } from '@/query/pronounce';
 import * as audio from '@/lib/audio';
 
 const fake = (require('expo-audio') as { __audio: { emit: (s: object) => void; reset: () => void; players: unknown[] } }).__audio;

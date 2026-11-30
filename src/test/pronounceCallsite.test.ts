@@ -20,13 +20,13 @@ const files = walk(SRC).map((p) => ({ rel: relative(SRC, p).split('\\').join('/'
 
 describe('press-only pronunciation (27 §7)', () => {
   it('getPronunciation( appears only in the hook and the DataSource implementations', () => {
-    const allowed = new Set(['query/hooks.ts', 'data/DataSource.ts', 'data/mock.ts', 'data/supabase/SupabaseDataSource.ts']);
+    const allowed = new Set(['query/pronounce.ts', 'data/DataSource.ts', 'data/mock.ts', 'data/supabase/SupabaseDataSource.ts']);
     const offenders = files.filter((f) => /getPronunciation\s*\(/.test(f.src) && !allowed.has(f.rel)).map((f) => f.rel);
     expect(offenders).toEqual([]);
   });
 
   it('the hook calls it exactly once, as a useMutation mutationFn (never a query)', () => {
-    const hooks = files.find((f) => f.rel === 'query/hooks.ts')!.src;
+    const hooks = files.find((f) => f.rel === 'query/pronounce.ts')!.src;
     expect(hooks.match(/ds\.getPronunciation\(/g)).toHaveLength(1);
     expect(hooks).toMatch(/useMutation\(\{\s*mutationFn: \(r: PronounceRef\) => ds\.getPronunciation\(r\),\s*retry: 0,/);
   });
@@ -38,7 +38,7 @@ describe('press-only pronunciation (27 §7)', () => {
 
   it('nothing outside the hook drives playback directly', () => {
     const offenders = files
-      .filter((f) => /from '@\/lib\/audio'/.test(f.src) && f.rel !== 'query/hooks.ts')
+      .filter((f) => /from '@\/lib\/audio'/.test(f.src) && f.rel !== 'query/pronounce.ts')
       .map((f) => f.rel);
     expect(offenders).toEqual([]);
   });

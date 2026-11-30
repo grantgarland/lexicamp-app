@@ -522,6 +522,8 @@
     "studyReminders": "Recordatorios de estudio",
     "quizLength": "Longitud del cuestionario",
     "cardsPerSession": "{{count}} tarjetas por sesión",
+    "showRomanization": "Mostrar romanización",
+    "showRomanizationHint": "Letras latinas bajo palabras en otros alfabetos",
     "subscription": "Suscripción",
     "premiumPlan": "Premium",
     "activeUntil": "Tu plan está activo hasta el {{date}}",

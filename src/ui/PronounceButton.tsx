@@ -19,7 +19,7 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import type { PronounceRef } from '@/domain/pronunciation';
 import { useTranslation } from '@/i18n';
-import { usePronounce } from '@/query/hooks';
+import { usePronounce } from '@/query/pronounce';
 
 import { IconSpeaker } from './icons';
 

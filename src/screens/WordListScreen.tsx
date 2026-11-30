@@ -24,6 +24,7 @@ import {
   useDeleteDeck,
   useEntitlement,
   useRemoveCardFromDeck,
+  useRomanizer,
   useSetCardSuspended,
   useSetCardTargetOverride,
   useWords,
@@ -135,6 +136,8 @@ export function WordListScreen() {
   const router = useRouter();
   const showToast = useUiStore((s) => s.showToast);
   const { words, isLoading: wordsLoading } = useWords();
+  // 27 §3: row titles get an inline romanization (R4 native exclusion, R6 pref).
+  const romanize = useRomanizer();
   const deleteCard = useDeleteCard();
   const setSuspended = useSetCardSuspended();
   const setTargetOverride = useSetCardTargetOverride();
@@ -406,7 +409,7 @@ export function WordListScreen() {
             keyExtractor={(w) => w.id}
             renderItem={({ item: w }) => (
               <WordRow
-                word={{ native: w.native, target: w.target, stability: w.stability, dueAt: w.dueAt, reps: w.reps, suspended: w.suspended }}
+                word={{ native: w.native, target: w.target, stability: w.stability, dueAt: w.dueAt, reps: w.reps, suspended: w.suspended, targetRomanization: romanize(w.targetLang, w.targetRomanization) }}
                 isPremium={isPaid}
                 onPress={() => setDetailWord(w)}
                 onDelete={() => setPendingDelete(w)}
@@ -1107,6 +1110,7 @@ function DeckDetailSheet({
 }) {
   const { t } = useTranslation();
   const { words: members, isLoading } = useDeckWords(deck?.id ?? null);
+  const romanize = useRomanizer();
   const deckWords = useMemo(
     () =>
       members
@@ -1135,7 +1139,7 @@ function DeckDetailSheet({
           />
           <List scroll style={styles.deckWordScroll} isEmpty={!isLoading && deckWords.length === 0} emptyTitle={t('wordList.deckEmptyTitle')} emptyBody={t('wordList.deckEmptyBody')}>
             {deckWords.map((w) => (
-              <WordRow key={w.id} word={{ native: w.native, target: w.target, stability: w.stability, dueAt: w.dueAt, reps: w.reps }} onPress={() => onWordPress(w)} onRemoveFromDeck={() => onRemoveWord(deck, w)} />
+              <WordRow key={w.id} word={{ native: w.native, target: w.target, stability: w.stability, dueAt: w.dueAt, reps: w.reps, targetRomanization: romanize(w.targetLang, w.targetRomanization) }} onPress={() => onWordPress(w)} onRemoveFromDeck={() => onRemoveWord(deck, w)} />
             ))}
           </List>
           <ButtonRow

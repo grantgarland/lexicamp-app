@@ -5,10 +5,13 @@ import type { TFunction } from 'i18next';
 import { Pressable, View, type ViewStyle } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
+import type { PronounceRef } from '@/domain/pronunciation';
 import { useTranslation } from '@/i18n';
 import { useIsDark } from '@/theme/appearance';
 import { getTier, tierView, type Tier, type TierId } from '@/theme/tiers';
 import { IconChevronDown } from './icons';
+import { PronounceButton } from './PronounceButton';
+import { Romanization } from './Romanization';
 import { RawText as RNText } from './Text';
 import { TierBadge } from './TierBadge';
 import { Tooltip } from './Tooltip';
@@ -36,6 +39,12 @@ export interface QuizCardData {
    *  translation supports). Optional — legacy cards and providers that yield no
    *  paired sentence have only the target side. */
   backExampleNative?: string;
+  /** Spec 27: readings and the answer's speaker, already filtered by the screen
+   *  (useRomanizer + isSpeakable). The front reading never renders in recall
+   *  mode (rule 2: nothing about the answer before the flip). */
+  frontRomanization?: string;
+  backRomanization?: string;
+  backPronounce?: PronounceRef;
 }
 
 export type QuizMode = 'recognition' | 'recall';
@@ -79,6 +88,7 @@ export function QuizCardFront({ tier, card, mode = 'recognition', onReveal, onRe
 
       <View style={[styles.frontContent, recall && styles.frontContentRecall]}>
         <RNText style={[styles.frontWord, recall && styles.frontWordRecall]}>{card.frontWord}</RNText>
+        {!recall && <Romanization text={card.frontRomanization} style={styles.frontRomanization} />}
         {card.frontSub != null && (
           <RNText style={[recall ? styles.recallSub : styles.frontSub]}>{card.frontSub}</RNText>
         )}
@@ -171,7 +181,15 @@ export function QuizCardBack({ tier, card, style }: QuizCardBackProps) {
         )}
       </View>
 
-      <RNText style={styles.backWord}>{card.backWord}</RNText>
+      {card.backPronounce != null ? (
+        <View style={styles.backWordRow}>
+          <RNText style={[styles.backWord, styles.backWordInRow]}>{card.backWord}</RNText>
+          <PronounceButton pronounce={card.backPronounce} word={card.backWord} tone="custom" fillColor={tr.bg} iconColor={tr.accent} testID="pronounce-quiz-back" />
+        </View>
+      ) : (
+        <RNText style={styles.backWord}>{card.backWord}</RNText>
+      )}
+      <Romanization text={card.backRomanization} color={tr.labelColor} style={styles.backRomanization} testID="quiz-back-romanization" />
       {card.backPhonetic != null && (
         <RNText style={[styles.backIpa, { color: tr.labelColor }]}>{card.backPhonetic}</RNText>
       )}
@@ -221,6 +239,7 @@ const styles = StyleSheet.create((theme) => {
       textAlign: 'center',
     },
     frontWordRecall: { fontSize: 32 },
+    frontRomanization: { textAlign: 'center' },
     frontSub: { fontFamily: fonts.mono.regular, fontSize: 13, color: color.textMuted, textAlign: 'center' },
     recallSub: { fontFamily: fonts.sans.regular, fontSize: 14, lineHeight: 22, color: color.textMuted, textAlign: 'center', maxWidth: 220 },
     frontPrompt: { fontFamily: fonts.sans.medium, fontSize: 14, textAlign: 'center', marginTop: 2 },
@@ -258,6 +277,11 @@ const styles = StyleSheet.create((theme) => {
     posPillText: { fontFamily: fonts.sans.medium, fontSize: 12, color: color.textMuted },
     backWord: { fontFamily: fonts.serif.semibold, fontSize: 40, letterSpacing: -0.8, color: color.textStrong, marginBottom: 8 },
     backIpa: { fontFamily: fonts.mono.regular, fontSize: 13, marginBottom: 20 },
+    // 27 §6.5: answer + its speaker. The word keeps its size and wraps; the row
+    // takes over the word's bottom margin.
+    backWordRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 },
+    backWordInRow: { flexShrink: 1, marginBottom: 0 },
+    backRomanization: { marginTop: -4, marginBottom: 12 },
     backDivider: { height: 1, backgroundColor: color.divider, marginBottom: 16 },
     // textBody, not textMuted: this is the target-language line and it now LEADS a
     // pair, so it takes the weight and `backExampleNative` takes the muted gloss

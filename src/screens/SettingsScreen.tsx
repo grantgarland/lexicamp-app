@@ -39,6 +39,7 @@ import {
   IconUser,
   ListItem,
   PremiumBadge,
+  Toggle,
   RawText,
   Screen,
   TAB_BAR_CORE_HEIGHT,
@@ -63,6 +64,8 @@ export function SettingsScreen() {
   const { snapshot } = useHomeData();
   const { prefs: notifPrefs } = useNotificationPrefs();
   const quizLength = usePrefsStore((s) => s.quizLength);
+  const showRomanization = usePrefsStore((s) => s.showRomanization);
+  const setShowRomanization = usePrefsStore((s) => s.setShowRomanization);
   const wordsSaved = snapshot?.wordsSaved ?? 0;
 
   const [sheet, setSheet] = useState<SheetId>(null);
@@ -222,6 +225,18 @@ export function SettingsScreen() {
             subtitle={t('settings.cardsPerSession', { count: isPaid ? quizLength : QUIZ_LENGTH_FREE })}
             trailing={<Chevron />}
             onPress={() => setSheet('quizLength')}
+          />
+          {/* Spec 27 R6: a device pref, on by default. The row itself isn't
+              pressable — the switch is the control (testID for Maestro). */}
+          <ListItem
+            leading={
+              <IconTile>
+                <RawText style={styles.romanizationGlyph}>Aa</RawText>
+              </IconTile>
+            }
+            title={t('settings.showRomanization')}
+            subtitle={t('settings.showRomanizationHint')}
+            trailing={<Toggle value={showRomanization} onValueChange={setShowRomanization} testID="settings-romanization" />}
             last
           />
         </Section>
@@ -445,6 +460,9 @@ const styles = StyleSheet.create((theme) => {
     sectionCard: { backgroundColor: color.surfaceCard, borderWidth: theme.borderWidth.thin, borderColor: color.border, borderRadius: radius.lg, overflow: 'hidden' },
 
     iconTile: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+    // The romanization row's tile: a type glyph, not an icon — the setting is
+    // about letters. Mono + brand ink, the same face the romanization line uses.
+    romanizationGlyph: { fontFamily: theme.fonts.mono.bold, fontSize: 12, color: theme.color.brand },
 
     planCard: { paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: theme.borderWidth.thin, borderBottomColor: color.divider },
     planTop: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },

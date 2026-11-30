@@ -22,7 +22,7 @@ let mockReduceMotion = false;
 jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => mockReduceMotion }));
 
 let mockHook = { state: 'idle', press: jest.fn(), hidden: false };
-jest.mock('@/query/hooks', () => ({ usePronounce: () => mockHook }));
+jest.mock('@/query/pronounce', () => ({ usePronounce: () => mockHook }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet as RNStyleSheet } from 'react-native';
