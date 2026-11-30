@@ -9,8 +9,18 @@
 
 /** SSML template version — part of every clip's hash. Bump it when the voice,
  *  rate (27 R7) or template changes, and new presses regenerate cleanly instead
- *  of mixing old and new clips. Old clips are orphaned, which is harmless. */
-export const SSML_VERSION = 'v1';
+ *  of mixing old and new clips. Old clips are orphaned, which is harmless.
+ *  v1 (2026-11-25): bare <voice>. v2 (2026-11-30): exact leading/trailing
+ *  silence — see SILENCE below. */
+export const SSML_VERSION = 'v2';
+
+/** Azure pads every short utterance to a fixed 1.872 s: ~0.22 s of silence
+ *  before the word and 1.1–1.3 s after it (measured on decoded v1 clips, 27
+ *  §13). That delays the sound after a press and keeps the button "playing"
+ *  long after the word ends. `mstts:silence` with the `-exact` types replaces
+ *  the padding outright (the non-exact types only ever ADD silence). A short
+ *  tail keeps the word's release from being clipped. */
+export const SILENCE = { leadingMs: 50, trailingMs: 150 } as const;
 
 /** Azure AI Speech voice per language (27 §5.2), or null = no speaker button.
  *  Mirror of the `voice` column in src/constants/languages.ts; the parity test
@@ -83,8 +93,11 @@ export const xmlEscape = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
 export const buildSsml = (voice: string, text: string): string =>
-  `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${voiceLocale(voice)}">` +
-  `<voice name="${voice}">${xmlEscape(text)}</voice></speak>`;
+  `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${voiceLocale(voice)}">` +
+  `<voice name="${voice}">` +
+  `<mstts:silence type="Leading-exact" value="${SILENCE.leadingMs}ms"/>` +
+  `<mstts:silence type="Tailing-exact" value="${SILENCE.trailingMs}ms"/>` +
+  `${xmlEscape(text)}</voice></speak>`;
 
 /** What gets SHA-256'd into the clip's key: same text + same voice + same
  *  template = one clip, whichever cache row asked for it (27 §5.3). */
