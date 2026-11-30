@@ -10,7 +10,7 @@ import { useRouter } from 'expo-router';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
-import { captureReasonI18nKey, evaluateCaptureInput } from '@/domain/capture';
+import { captureReasonI18nKey, evaluateCaptureInput, isLongEnoughToLookUp } from '@/domain/capture';
 import { isSearchDemoStep, useTourScene } from '@/tour/tourScene';
 import { TOUR_SEARCH_DEMO_WORD } from '@/tour/tourFixture';
 import { tourTargets } from '@/tour/walkthrough';
@@ -215,7 +215,10 @@ export function SearchView({ onClose, bottomInset = 0 }: { onClose: () => void; 
   const q = query.trim();
   // Tier-0 capture gate, client-side (16 §2): instant feedback, and junk input
   // never even reaches the data source. The source re-gates authoritatively.
-  const verdict = q.length >= 2 && langs ? evaluateCaptureInput(q, langs.sourceCode) : null;
+  // Too short to be the word the user means: two letters, but ONE character
+  // in Chinese, Japanese and Korean, where 水 or 물 is a whole word.
+  const tooShort = q !== '' && langs != null && !isLongEnoughToLookUp(q, langs.sourceCode);
+  const verdict = q !== '' && !tooShort && langs ? evaluateCaptureInput(q, langs.sourceCode) : null;
   // LOOK UP A FINISHED WORD, NOT A PARTIAL ONE (`26` B15, 2026-09-26).
   // History: 250ms fired on mid-word pauses — every prefix ("hel", "hell") was an
   // uncached lookup costing up to TWO Azure calls and a junk cache row. 600ms was
@@ -330,7 +333,7 @@ export function SearchView({ onClose, bottomInset = 0 }: { onClose: () => void; 
   // toCardResult from `outcome.result.senses[i].quality`; TranslationCard reads them
   // per item so one bad sense never disables a sibling's Save button.
   const rejectReason = verdict != null && !verdict.ok ? verdict.reason : outcome?.status === 'rejected' ? outcome.reason : null;
-  const phase: 'recents' | 'typing' | 'results' | 'noresults' | 'rejected' | 'cooldown' | 'error' =
+  const phase: 'recents' | 'short' | 'typing' | 'results' | 'noresults' | 'rejected' | 'cooldown' | 'error' =
     q === ''
       ? 'recents'
       : rejectReason != null
@@ -339,7 +342,9 @@ export function SearchView({ onClose, bottomInset = 0 }: { onClose: () => void; 
           ? 'cooldown'
           : lookupError != null
           ? 'error'
-          : q.length < 2 || isLoading || (verdict?.ok === true && outcome == null)
+          : tooShort
+            ? 'short'
+          : langs == null || isLoading || (verdict?.ok === true && outcome == null)
             ? 'typing'
             : result != null
               ? 'results'
@@ -525,6 +530,13 @@ export function SearchView({ onClose, bottomInset = 0 }: { onClose: () => void; 
         automaticallyAdjustKeyboardInsets
         revealInsetBottom={bottomInset + 8}
       >
+        {phase === 'short' && (
+          <View key="short">
+            <RawText style={styles.skelCaption} testID="search-too-short">
+              {t('search.tooShort')}
+            </RawText>
+          </View>
+        )}
         {phase === 'typing' && (
           <View key="typing">
             <SkeletonCard typed={q} />

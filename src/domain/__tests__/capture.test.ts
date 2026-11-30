@@ -1,7 +1,10 @@
 // Tier-0 capture gate tests (16 §2). This is the user-facing edge of the gate;
 // the same rules re-run in the Edge Function, so these cases double as the
 // spec for that implementation.
-import { captureRulesFor, evaluateCaptureInput, normalizeCaptureInput } from '../capture';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { captureRulesFor, evaluateCaptureInput, graphemeCount, isLongEnoughToLookUp, minLookupLength, normalizeCaptureInput } from '../capture';
 
 const en = (raw: string) => evaluateCaptureInput(raw, 'en');
 
@@ -116,5 +119,52 @@ describe('evaluateCaptureInput — script consistency (wrong_script)', () => {
   it('passes mixed-script input if it contains at least one letter in the source script', () => {
     // Japanese with an embedded Latin loanword still reads as Japanese.
     expect(evaluateCaptureInput('猫cafe', 'ja').ok).toBe(true);
+  });
+});
+
+// ── One-character searches (27 P8 QA, 2026-11-30) ────────────────────────────
+// The screen used to require 2 characters everywhere, so 水 (water) in a ZH→EN
+// search never looked up and "Translating…" spun forever.
+describe('isLongEnoughToLookUp / minLookupLength', () => {
+  it('one character is a whole word in Chinese, Japanese and Korean', () => {
+    expect(isLongEnoughToLookUp('水', 'zh-Hans')).toBe(true);
+    expect(isLongEnoughToLookUp('猫', 'ja')).toBe(true);
+    expect(isLongEnoughToLookUp('め', 'ja')).toBe(true);
+    expect(isLongEnoughToLookUp('물', 'ko')).toBe(true);
+    expect([minLookupLength('zh-Hans'), minLookupLength('ja'), minLookupLength('ko')]).toEqual([1, 1, 1]);
+  });
+
+  it('elsewhere one letter is still a word being typed (B15: lookups cost Azure calls)', () => {
+    expect(isLongEnoughToLookUp('a', 'en')).toBe(false);
+    expect(isLongEnoughToLookUp('д', 'ru')).toBe(false);
+    expect(isLongEnoughToLookUp('ب', 'ar')).toBe(false);
+    expect(isLongEnoughToLookUp('ก', 'th')).toBe(false);
+    expect(isLongEnoughToLookUp('he', 'en')).toBe(true);
+    expect(minLookupLength('en')).toBe(2);
+  });
+
+  it('counts characters, not UTF-16 units: one supplementary-plane Han character is one', () => {
+    expect('𠀋'.length).toBe(2);
+    expect(graphemeCount('𠀋', 'zh-Hans')).toBe(1);
+    // …so an English query of one such unit pair can't sneak past the 2-letter rule.
+    expect(isLongEnoughToLookUp('𠀋', 'en')).toBe(false);
+  });
+
+  it('a one-character CJK word also passes the gate itself', () => {
+    expect(evaluateCaptureInput('水', 'zh-Hans')).toEqual({ ok: true, normalized: '水', display: '水' });
+  });
+});
+
+describe('SearchScreen uses the per-script minimum (source contract)', () => {
+  const src = readFileSync(join(__dirname, '../../screens/SearchScreen.tsx'), 'utf8');
+
+  it('gates lookups on isLongEnoughToLookUp, never a bare q.length', () => {
+    expect(src).toContain('!isLongEnoughToLookUp(q, langs.sourceCode)');
+    expect(src).not.toMatch(/q\.length\s*(<|>=)\s*2/);
+  });
+
+  it('too-short input gets a hint, not the endless "Translating…" skeleton', () => {
+    expect(src).toMatch(/tooShort\s*\?\s*'short'/);
+    expect(src).toContain("t('search.tooShort')");
   });
 });
