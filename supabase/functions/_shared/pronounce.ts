@@ -14,8 +14,8 @@ export const SSML_VERSION = 'v1';
 
 /** Azure AI Speech voice per language (27 §5.2), or null = no speaker button.
  *  Mirror of the `voice` column in src/constants/languages.ts; the parity test
- *  fails CI if they drift. ⚠️ Confirm every name against the Speech
- *  voices/list endpoint (27 P1) before the client ships. */
+ *  fails CI if they drift. All 48 confirmed present in eastus on 2026-11-29 via
+ *  supabase/scripts/check-voices.ts; re-run it after changing any name. */
 export const VOICE_FOR: Readonly<Record<string, string | null>> = {
   en: 'en-US-JennyNeural',
   es: 'es-MX-DaliaNeural', // R2: Latin American Spanish for the US launch market

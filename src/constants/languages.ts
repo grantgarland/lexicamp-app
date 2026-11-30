@@ -53,8 +53,8 @@ export interface Language {
    *  speaker button for this language (mww, tlh-Latn have no Azure voice).
    *  Mirrored as VOICE_FOR in supabase/functions/pronounce/index.ts; the parity
    *  test in src/data/__tests__/pronounce.test.ts fails CI if they drift.
-   *  ⚠️ Names are from Microsoft's language-support page (2026-11-20) and must be
-   *  confirmed against the Speech voices/list endpoint in 27 P1 before release. */
+   *  All 48 confirmed present in the eastus Speech region on 2026-11-29
+   *  (supabase/scripts/check-voices.ts); re-run it after changing any name. */
   voice: string | null;
 }
 
