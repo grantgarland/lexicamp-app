@@ -8,6 +8,7 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { EmptyState } from './EmptyState';
 import { IconCheck } from './icons';
+import { Romanization } from './Romanization';
 import { RawText as Text } from './Text';
 
 // ── Checkbox ──────────────────────────────────────────────────────────────────
@@ -27,6 +28,11 @@ export interface ListItemProps {
   subtitle?: string;
   /** Subtitle sits to the right of the title (compact word rows) rather than below. */
   subtitleInline?: boolean;
+  /** A short Latin reading shown inline after the title (spec 27 §6.4): the
+   *  romanization of a non-Latin word-row title. The title keeps priority — the
+   *  annotation ellipsizes first. Undefined renders nothing. Ignored with
+   *  `subtitleInline`. */
+  titleAnnotation?: string;
   /** Slot before the text (tier badge, icon tile, …), after any checkbox. */
   leading?: ReactNode;
   /** Slot at the trailing edge (value, chevron, status, …). */
@@ -57,6 +63,7 @@ export function ListItem({
   title,
   subtitle,
   subtitleInline = false,
+  titleAnnotation,
   leading,
   trailing,
   checkbox = false,
@@ -89,9 +96,18 @@ export function ListItem({
           </Text>
         ) : (
           <>
-            <Text numberOfLines={1} style={[styles.title, titleColor != null && { color: titleColor }]}>
-              {title}
-            </Text>
+            {titleAnnotation != null && titleAnnotation.trim() !== '' ? (
+              <View style={styles.titleRow}>
+                <Text numberOfLines={1} style={[styles.title, styles.titleShrink, titleColor != null && { color: titleColor }]}>
+                  {title}
+                </Text>
+                <Romanization text={titleAnnotation} size="sm" style={styles.annotation} />
+              </View>
+            ) : (
+              <Text numberOfLines={1} style={[styles.title, titleColor != null && { color: titleColor }]}>
+                {title}
+              </Text>
+            )}
             {subtitle != null && (
               <Text numberOfLines={1} style={styles.subtitle}>
                 {subtitle}
@@ -173,6 +189,11 @@ const styles = StyleSheet.create((theme) => {
     rowPressed: { opacity: 0.7 },
     body: { flex: 1, minWidth: 0 },
     title: { fontFamily: fonts.sans.semibold, fontSize: 15, color: color.textStrong },
+    // 27 §6.4: title + inline romanization. The annotation's far larger shrink
+    // weight makes it give way first, so a long title still reads in full.
+    titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, minWidth: 0 },
+    titleShrink: { flexShrink: 1 },
+    annotation: { flexShrink: 1000, minWidth: 0 },
     subtitle: { fontFamily: fonts.sans.regular, fontSize: 13, color: color.textMuted, marginTop: 1 },
     titleInline: { fontFamily: fonts.sans.semibold, fontSize: 14, color: color.textStrong },
     subtitleInline: { fontFamily: fonts.sans.regular, fontSize: 13, color: color.textMuted },

@@ -129,6 +129,19 @@ export function IconBook({ size = 16, color = STROKE }: IconProps) {
   );
 }
 
+/** Speaker for pronunciation audio (spec 27 §6.4). Same 1.8 stroke and round
+ *  caps as IconBook/IconInfo. `waves` (0–2) lets PronounceButton animate the
+ *  arcs while a clip plays without a second glyph; idle shows both. */
+export function IconSpeaker({ size = 18, color = STROKE, waves = 2 }: IconProps & { waves?: 0 | 1 | 2 }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" />
+      {waves >= 1 && <Path d="M15.5 9.2a4 4 0 010 5.6" />}
+      {waves >= 2 && <Path d="M18.3 6.6a7.6 7.6 0 010 10.8" />}
+    </Svg>
+  );
+}
+
 export function IconCheck({ size = 16, color = STROKE }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
