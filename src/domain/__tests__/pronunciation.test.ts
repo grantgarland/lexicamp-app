@@ -24,8 +24,13 @@ describe('isSpeakable (rule 1, R3, rule 3, rule 5)', () => {
     expect(isSpeakable({ ...base, valid: false })).toBe(false);
   });
 
-  it('rule 5: the user’s override text → none', () => {
-    expect(isSpeakable({ ...base, overridden: true })).toBe(false);
+  it('rule 5 (revised 2026-11-30): an edited answer is speakable; the ref carries the card', () => {
+    expect(isSpeakable(base)).toBe(true);
+    const ref = { translationId: 't', side: 'target' as const, cardId: 'c1', edited: 'домик' };
+    expect(pronounceRefKey(ref)).toEqual(['pronunciation', 't', 'target', null, 'c1', 'домик']);
+    // Re-editing the same card must not reuse the previous edit's clip.
+    expect(pronounceRefKey({ ...ref, edited: 'домишко' })).not.toEqual(pronounceRefKey(ref));
+    expect(pronounceRefKey({ translationId: 't', side: 'target' })).toEqual(['pronunciation', 't', 'target', null, null, null]);
   });
 
   it('rule 3: Klingon and Hmong Daw have no voice', () => {
@@ -98,9 +103,9 @@ describe('romanizationOf (03 translations_cache.romanization)', () => {
 
 describe('pronounceRefKey', () => {
   it('is stable, and the primary sense keys the same with or without an explicit undefined', () => {
-    expect(pronounceRefKey({ translationId: 't1', side: 'target' })).toEqual(['pronunciation', 't1', 'target', null]);
-    expect(pronounceRefKey({ translationId: 't1', side: 'target', senseKey: undefined })).toEqual(['pronunciation', 't1', 'target', null]);
-    expect(pronounceRefKey({ translationId: 't1', side: 'target', senseKey: 'ковш' })).toEqual(['pronunciation', 't1', 'target', 'ковш']);
+    expect(pronounceRefKey({ translationId: 't1', side: 'target' })).toEqual(['pronunciation', 't1', 'target', null, null, null]);
+    expect(pronounceRefKey({ translationId: 't1', side: 'target', senseKey: undefined })).toEqual(['pronunciation', 't1', 'target', null, null, null]);
+    expect(pronounceRefKey({ translationId: 't1', side: 'target', senseKey: 'ковш' })).toEqual(['pronunciation', 't1', 'target', 'ковш', null, null]);
   });
 });
 

@@ -20,16 +20,30 @@ export function translatedWord(w: Pick<WordListItem, 'target' | 'native' | 'tran
   return w.translationSide === 'native' ? w.target : w.native;
 }
 
-/** `text` null = "Reset to original". An edit hides the edited side's reading
- *  and (on the learning side) its speaker: both describe the ORIGINAL word
- *  (27 rule 5). A reset cannot restore them from the row, so the caller
- *  refetches the lists after one. */
-export function withTranslationOverride(w: WordListItem, text: string | null): WordListItem {
+/** `text` null = "Reset to original". The edited side's reading describes the
+ *  ORIGINAL word, so an edit hides it and a reset restores it from
+ *  `originalTranslationRomanization` (27 rule 5). When the edited side is the
+ *  learning word, the speaker follows the text too: an edit points it at the
+ *  card (the server voices the edited words; `edited` only keys the client's
+ *  clip memo), a reset points it back at the cache row. A flipped row's speaker
+ *  belongs to the user's own search term and never moves. */
+export function withTranslationOverride(w: WordListItem, cardId: string, text: string | null): WordListItem {
   const shown = text ?? w.originalTranslation;
+  const reading = text == null ? w.originalTranslationRomanization : undefined;
   if (w.translationSide === 'native') {
     const { nativeRomanization: _stale, ...rest } = w;
-    return { ...(text == null ? w : rest), targetOverride: text, native: shown };
+    return { ...rest, targetOverride: text, native: shown, ...(reading != null ? { nativeRomanization: reading } : {}) };
   }
-  const { targetRomanization: _staleReading, targetPronounce: _staleSpeaker, ...rest } = w;
-  return { ...(text == null ? w : rest), targetOverride: text, target: shown };
+  const { targetRomanization: _stale, targetPronounce: pronounce, ...rest } = w;
+  const rowRef =
+    pronounce != null
+      ? { translationId: pronounce.translationId, side: pronounce.side, ...(pronounce.senseKey != null ? { senseKey: pronounce.senseKey } : {}) }
+      : null;
+  return {
+    ...rest,
+    targetOverride: text,
+    target: shown,
+    ...(rowRef != null ? { targetPronounce: text != null ? { ...rowRef, cardId, edited: text } : rowRef } : {}),
+    ...(reading != null ? { targetRomanization: reading } : {}),
+  };
 }

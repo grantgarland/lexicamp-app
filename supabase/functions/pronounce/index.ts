@@ -5,7 +5,8 @@
 // is the ONLY writer of the `pronunciations` bucket + table. A clip exists in
 // Supabase only because someone pressed play.
 //
-// Flow: auth → resolve text + voice from the cache ROW (never the request) →
+// Flow: auth → resolve text + voice from the cache ROW (never the request; an
+// edited answer comes from the caller's OWN card row, 27 §3 rule 5) →
 // content hash → cache hit? return the URL (free, unthrottled) → kill switch →
 // rate limits → Azure TTS → upload → index row → rate-limit event → URL.
 // Modelled line for line on examples/index.ts.
@@ -16,7 +17,18 @@
 // SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are injected by the platform.
 // @ts-ignore — Deno npm: specifier resolved at runtime, not by TS tooling.
 import { createClient } from '@supabase/supabase-js';
-import { buildSsml, hashInput, resolveSpeech, SILENCE, speechEndSeconds, trimMp3Tail, voiceLocale, type PronounceRow } from '../_shared/pronounce.ts';
+import {
+  applyOverride,
+  buildSsml,
+  hashInput,
+  overrideTextOf,
+  resolveSpeech,
+  SILENCE,
+  speechEndSeconds,
+  trimMp3Tail,
+  voiceLocale,
+  type PronounceRow,
+} from '../_shared/pronounce.ts';
 
 declare const Deno: {
   env: { get(key: string): string | undefined };
@@ -43,6 +55,7 @@ const TTS_TIMEOUT_MS = 6000;
 const MAX_CLIP_BYTES = 65_536;
 /** Fallback cool-down when Azure throttles without saying for how long. */
 const AZURE_BUSY_RETRY_S = 30;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
@@ -92,13 +105,16 @@ Deno.serve(async (req: Request) => {
   }
   if (!userId) return json({ error: 'authentication required' }, 401);
 
-  let body: { translationId?: unknown; side?: unknown; senseKey?: unknown };
+  let body: { translationId?: unknown; side?: unknown; senseKey?: unknown; cardId?: unknown };
   try {
     body = await req.json();
   } catch {
     return json({ error: 'invalid JSON' }, 400);
   }
   if (typeof body.translationId !== 'string') return json({ error: 'translationId required' }, 400);
+  if (body.cardId != null && (typeof body.cardId !== 'string' || !UUID.test(body.cardId))) {
+    return json({ error: 'cardId must be a uuid' }, 400);
+  }
 
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 
@@ -109,11 +125,28 @@ Deno.serve(async (req: Request) => {
     .eq('id', body.translationId)
     .maybeSingle();
   if (rowErr) return json({ error: 'lookup failed' }, 500);
-  const resolved = resolveSpeech(row as PronounceRow | null, body.side, body.senseKey);
+  // 2b. Edited answer (27 §3 rule 5). The text comes from the caller's OWN card
+  //     (user_id filter: the service role bypasses RLS, so ownership is checked
+  //     here) and that card must belong to this translation. No edit on it →
+  //     the original word, same as a press without a cardId.
+  let override: string | null = null;
+  if (typeof body.cardId === 'string') {
+    const { data: card, error: cardErr } = await supabase
+      .from('cards')
+      .select('translation_id, card_target_overrides(target_text)')
+      .eq('id', body.cardId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (cardErr) return json({ error: 'lookup failed' }, 500);
+    if (card == null || card.translation_id !== body.translationId) return json({ error: 'unknown card' }, 404);
+    override = overrideTextOf(card.card_target_overrides);
+  }
+  const resolved = applyOverride(resolveSpeech(row as PronounceRow | null, body.side, body.senseKey), override, body.side);
   if (!resolved.ok) {
     return json({ error: resolved.error, ...(resolved.reason ? { reason: resolved.reason } : {}) }, resolved.status);
   }
   const { text, lang, voice } = resolved;
+  const fromOverride = resolved.override === true;
 
   // 4. Content-addressed cache hit — free, no Azure, no rate-limit charge.
   const hash = await sha256Hex(hashInput(voice, text));
@@ -226,15 +259,17 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'storage write failed' }, 500);
   }
 
-  // 9. Index row (idempotent).
+  // 9. Index row (idempotent). An edited answer is the user's own writing: the
+  //    clip is content-addressed and unattributed, but the index keeps no copy of
+  //    the text (`text` is informational only — nothing reads it back).
   const { error: insErr } = await supabase
     .from('pronunciations')
-    .upsert({ hash, voice, lang, text, storage_path: path, bytes: audio.byteLength }, { onConflict: 'hash', ignoreDuplicates: true });
+    .upsert({ hash, voice, lang, text: fromOverride ? '' : text, storage_path: path, bytes: audio.byteLength }, { onConflict: 'hash', ignoreDuplicates: true });
   if (insErr) return json({ error: 'index write failed' }, 500);
 
   // 10. The rate-limit counter — written only after Azure was called AND the clip
   //     persisted (translate's ordering: a failed persist must not be charged).
-  await supabase.from('study_events').insert({ user_id: userId, event: EVENT, props: { lang, voice, chars: text.length } });
+  await supabase.from('study_events').insert({ user_id: userId, event: EVENT, props: { lang, voice, chars: text.length, ...(fromOverride ? { override: true } : {}) } });
 
   // 11.
   return json({ url: publicUrl, cached: false });

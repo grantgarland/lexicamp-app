@@ -122,7 +122,7 @@ export interface PronounceRow {
 }
 
 export type Resolution =
-  | { ok: true; text: string; lang: string; voice: string }
+  | { ok: true; text: string; lang: string; voice: string; override?: true }
   | { ok: false; status: 400 | 404 | 422; error: string; reason?: 'no_voice' | 'echo' };
 
 /** Resolve a press to the exact text + voice to speak, from the ROW (never the
@@ -159,6 +159,46 @@ export function resolveSpeech(row: PronounceRow | null, side: unknown, senseKey?
   const voice = VOICE_FOR[lang] ?? null;
   if (voice == null) return { ok: false, status: 422, error: 'not speakable', reason: 'no_voice' };
   return { ok: true, text: text.normalize('NFC'), lang, voice };
+}
+
+// ── Edited answers (27 §3 rule 5, revised 2026-11-30) ───────────────────────
+// A Premium user can replace a card's dictionary translation (Edit Translations,
+// card_target_overrides) — the row's target side. When that is the learning word
+// (a native→learning lookup), the speaker voices THEIR text, not the original.
+// The text still never comes from the request: the handler reads it from the
+// caller's own card row (cards.user_id = the JWT's sub) and passes it here. The
+// voice stays the one resolveSpeech picked for the row's side, so an edit is
+// read in the language being studied. Same 1–120 char bound as the table's
+// check constraint, re-checked here so a schema drift can't widen what we pay for.
+export const OVERRIDE_MAX_CHARS = 120;
+
+/** The embedded card_target_overrides row's text, or null. PostgREST returns a
+ *  1-1 embed as an object but a to-many-shaped one as an array; accept both
+ *  (mirrors mappers.overrideText in the app). */
+export function overrideTextOf(o: unknown): string | null {
+  const row = Array.isArray(o) ? o[0] : o;
+  const text = (row as { target_text?: unknown } | null | undefined)?.target_text;
+  if (typeof text !== 'string') return null;
+  const trimmed = text.normalize('NFC').trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+/** Swap a resolved press's text for the card's edited text. No edit (null, or
+ *  cleared since the client last loaded) keeps the original, so a stale client
+ *  still gets a sensible clip.
+ *
+ *  Only on the row's TARGET side: an override replaces the dictionary's
+ *  translation, which is always the row's target. On a learning→native lookup
+ *  that translation is the user's NATIVE gloss and the learning word is the
+ *  row's source, so voicing the edit there would read the gloss in the learning
+ *  language's voice ("notch" in a Russian voice, 2026-12-04). The app never sends
+ *  a cardId for such a press; this makes the server agree. */
+export function applyOverride(res: Resolution, override: string | null, side: unknown): Resolution {
+  if (!res.ok || override == null || side !== 'target') return res;
+  const text = override.normalize('NFC').trim();
+  if (text === '') return res;
+  if ([...text].length > OVERRIDE_MAX_CHARS) return { ok: false, status: 422, error: 'not speakable' };
+  return { ...res, text, override: true };
 }
 
 // ── Trailing-silence trim (v3) ───────────────────────────────────────────────
