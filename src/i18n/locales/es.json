@@ -170,6 +170,7 @@
     "recent": "Recientes",
     "removeA11y": "Quitar {{word}}",
     "translating": "Traduciendo «{{typed}}»…",
+    "tooShort": "Escribe al menos 2 letras para buscar.",
     "noResultsTitle": "No encontramos esa palabra.",
     "noResultsBody": "Revisa la ortografía, o puede que este par de idiomas tenga poca cobertura ahora mismo.",
     "noResultsNetwork": "Si esta palabra debería tener resultado, puede que estés sin conexión o con una conexión lenta.",

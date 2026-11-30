@@ -5,6 +5,7 @@
 // translations_cache rows); this tier exists to keep junk input from ever
 // costing an API call and to give users a helpful, specific reason.
 import { findLanguage, textHasScript } from '@/constants';
+import type { ScriptTag } from '@/constants/languages';
 
 export type CaptureRejectReason =
   | 'empty'
@@ -111,16 +112,40 @@ export function evaluateCaptureInput(raw: string, sourceLang: string): CaptureVe
     return { ok: false, reason: 'wrong_script' };
 
   if (rules.unspaced) {
-    // Grapheme count via Intl.Segmenter when available (Hermes ships it);
-    // Array.from (code points) is an acceptable fallback for the gate's purpose.
-    const count =
-      typeof Intl !== 'undefined' && 'Segmenter' in Intl
-        ? [...new Intl.Segmenter(sourceLang, { granularity: 'grapheme' }).segment(normalized)].length
-        : Array.from(normalized).length;
-    if (count > rules.maxGraphemes) return { ok: false, reason: 'too_long' };
+    if (graphemeCount(normalized, sourceLang) > rules.maxGraphemes) return { ok: false, reason: 'too_long' };
   } else if (normalized.split(' ').length > rules.maxWords) {
     return { ok: false, reason: 'too_many_words' };
   }
 
   return { ok: true, normalized, display };
 }
+
+// ── When a search is long enough to look up (client only) ─────────────────────
+/** User-perceived characters: Intl.Segmenter when available (Hermes ships it);
+ *  code points (Array.from) are an acceptable fallback — never `.length`, which
+ *  counts UTF-16 units and so reads one rare Han character as two. */
+export function graphemeCount(text: string, lang: string): number {
+  return typeof Intl !== 'undefined' && 'Segmenter' in Intl
+    ? [...new Intl.Segmenter(lang, { granularity: 'grapheme' }).segment(text)].length
+    : Array.from(text).length;
+}
+
+/** Scripts where ONE character is routinely a whole word: Han (水, 茶, 猫),
+ *  Japanese (木, 目, め) and Hangul syllables (물, 집, 눈). */
+const ONE_CHARACTER_WORD_SCRIPTS: ReadonlySet<ScriptTag> = new Set<ScriptTag>(['Hans', 'Jpan', 'Kore']);
+
+/** Fewest characters a search needs before the screen looks it up. Two by
+ *  default: a single Latin/Cyrillic/… letter is almost always a word still being
+ *  typed, and every lookup can cost two Azure calls (`26` B15). One for the
+ *  scripts above — until 2026-11-30 the screen required two everywhere, so a
+ *  one-character Chinese, Japanese or Korean word never looked up and the
+ *  "Translating…" skeleton spun forever (27 P8 QA). Client-only: the server
+ *  gate has no minimum, so this is not part of the capture-gate mirror. */
+export function minLookupLength(sourceLang: string): number {
+  const script = findLanguage(sourceLang)?.script;
+  return script != null && ONE_CHARACTER_WORD_SCRIPTS.has(script) ? 1 : 2;
+}
+
+/** Whether `query` (already trimmed by the caller) is long enough to look up. */
+export const isLongEnoughToLookUp = (query: string, sourceLang: string): boolean =>
+  graphemeCount(query, sourceLang) >= minLookupLength(sourceLang);
