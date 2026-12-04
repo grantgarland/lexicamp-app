@@ -1,7 +1,11 @@
 // EditTranslationSheet — Edit Translations (Premium, 2026-07-28). Lets a paying
-// user replace the RENDERED target-language text of one saved word when the
+// user replace the DICTIONARY'S TRANSLATION of one saved word when the
 // translation endpoint returned a form they don't want to study (the motivating
 // case: «воды» came back for "water" but the user wants the nominative «вода»).
+// On a learning→native lookup that translation is the native gloss, not the
+// headword (searched «щербина», got the surname "Shcherbyna", wants "notch") —
+// `translationSide` says which, and the sheet edits the same text the save-time
+// editor (SaveWithEditSheet) edited.
 //
 // Deliberately mirrors WordDetailSheet's card meta — headword, part of speech,
 // example pair — MINUS every FSRS/scheduling element (memory-strength card,
@@ -27,6 +31,7 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import type { WordListItem } from '@/data/DataSource';
 import { useTranslation } from '@/i18n';
+import { shownTranslation, translatedWord } from '@/lib/translationOverride';
 import { Button } from './Button';
 import { IconInfo, IconRefresh } from './icons';
 import { Input } from './Input';
@@ -54,11 +59,12 @@ export function EditTranslationSheet({ word, onClose, onConfirm, isSaving = fals
 
   // Draft resets whenever the sheet's word changes — render-adjust, not an
   // effect (the repo's react-hooks purity rule; same shape WordDetailSheet uses).
-  const [draft, setDraft] = useState(word?.target ?? '');
+  const shown = word != null ? shownTranslation(word) : '';
+  const [draft, setDraft] = useState(shown);
   const [lastWordId, setLastWordId] = useState(word?.id);
   if (word?.id !== lastWordId) {
     setLastWordId(word?.id);
-    setDraft(word?.target ?? '');
+    setDraft(shown);
   }
 
   const trimmed = draft.trim();
@@ -67,7 +73,7 @@ export function EditTranslationSheet({ word, onClose, onConfirm, isSaving = fals
   // Confirm is live only when the text is valid AND actually different from
   // what's rendered today — a no-op write would burn a round trip and read as
   // "something happened" when nothing did.
-  const canConfirm = word != null && trimmed !== '' && !tooLong && trimmed !== word.target && !isSaving;
+  const canConfirm = word != null && trimmed !== '' && !tooLong && trimmed !== shown && !isSaving;
 
   const ctas =
     word == null ? null : (
@@ -91,9 +97,9 @@ export function EditTranslationSheet({ word, onClose, onConfirm, isSaving = fals
       {word != null && (
         <View>
           <View style={styles.head}>
-            <Text style={styles.word}>{word.native}</Text>
+            <Text style={styles.word}>{translatedWord(word)}</Text>
             <Text style={styles.original}>
-              {t('editTranslation.originalLabel')} {word.originalTarget}
+              {t('editTranslation.originalLabel')} {word.originalTranslation}
             </Text>
           </View>
 
@@ -165,7 +171,7 @@ export function EditTranslationSheet({ word, onClose, onConfirm, isSaving = fals
               style={({ pressed }) => [styles.reset, pressed && { opacity: 0.85 }]}
             >
               <IconRefresh size={15} color={theme.color.textMuted} />
-              <Text style={styles.resetText}>{t('editTranslation.reset', { original: word.originalTarget })}</Text>
+              <Text style={styles.resetText}>{t('editTranslation.reset', { original: word.originalTranslation })}</Text>
             </Pressable>
           )}
         </View>

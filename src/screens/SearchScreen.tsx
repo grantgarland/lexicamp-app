@@ -373,11 +373,13 @@ export function SearchView({ onClose, bottomInset = 0 }: { onClose: () => void; 
       const tid = outcome.result.translationId;
       for (const w of words) {
         if (w.translationId !== tid) continue;
-        // originalTarget, NOT target: a premium Edit-Translations override
+        // originalTranslation, NOT target: a premium Edit-Translations override
         // (2026-07-28) changes the RENDERED text, not which sense the card is —
         // matching on the edited text would miss every chip and silently mark
         // the primary sense saved instead of the one the user actually holds.
-        const sense = result.translations.find((tr) => tr.word === w.originalTarget) ?? result.translations[0];
+        // It is also in SEARCH direction, like the chips; `target` is oriented,
+        // so on a learning→native lookup it is the headword and matched nothing.
+        const sense = result.translations.find((tr) => tr.word === w.originalTranslation) ?? result.translations[0];
         if (sense != null && !locallyRemoved.has(sense.id)) set.add(sense.id);
       }
     }

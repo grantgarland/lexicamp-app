@@ -7,19 +7,22 @@
 // hole, in two places at once; both rules below are the fix, and the test file
 // next to this one is their spec.
 //
-// The one non-obvious input is `originalTarget` vs `target`: `target` carries a
-// premium Edit-Translations override, i.e. the text the user chose to SEE.
-// Sense identity is the text the card was SAVED as, which is `originalTarget`.
-// (`savedIds` in SearchScreen has always matched on `originalTarget` for the
-// same reason; the delete path used `target` and disagreed with it.)
+// The one non-obvious input is `originalTranslation` vs `target`: `target` is
+// oriented (the learning language leads, so on a learning→native lookup it is
+// the user's own search term) and can carry a premium Edit-Translations override,
+// i.e. the text the user chose to SEE. Sense identity is the dictionary
+// translation the card was SAVED as, in search direction — `originalTranslation`.
+// (`savedIds` in SearchScreen matches on the same field for the same reason; the
+// delete path used `target` and disagreed with it.)
 
 /** The fields of a saved word row this resolution needs. `WordListItem`
  *  satisfies it structurally — kept minimal so this module stays layer-free. */
 export interface SenseCardRow {
   id: string;
   translationId: string;
-  /** The card's target text BEFORE any Edit-Translations override. */
-  originalTarget: string;
+  /** The card's dictionary translation (search direction) BEFORE any
+   *  Edit-Translations override. */
+  originalTranslation: string;
 }
 
 /**
@@ -31,7 +34,7 @@ export interface SenseCardRow {
  *
  * This MUST stay the inverse of `savedIds` in SearchScreen, which decides which
  * chip renders as saved (and therefore which chip can offer a delete at all).
- * That mapping is: a row claims the chip its `originalTarget` matches, and a row
+ * That mapping is: a row claims the chip its `originalTranslation` matches, and a row
  * matching NO chip falls back to the primary. So the whole sense list is an
  * input here — "does any other chip claim this row?" is the question that
  * separates a legacy pre-D10 card (nothing claims it → the primary owns it) from
@@ -59,7 +62,7 @@ export function resolveSenseCardId(
   // translations_cache rows, so neither can ever be a candidate for the other.
   const candidates = rows.filter((w) => w.translationId === translationId);
 
-  const exact = candidates.filter((w) => w.originalTarget === senseWord);
+  const exact = candidates.filter((w) => w.originalTranslation === senseWord);
   // >1 exact match means two cards claim the same sense — a state the save path
   // is not supposed to produce. Deleting "one of them" is a coin flip, so don't.
   if (exact.length === 1) return exact[0].id;
@@ -70,6 +73,6 @@ export function resolveSenseCardId(
   // card, and only when exactly one card is unclaimed — "the first row for this
   // translation" was the collision that deleted the wrong sense.
   if (senseIndex !== 0) return undefined;
-  const orphans = candidates.filter((w) => !senseWords.includes(w.originalTarget));
+  const orphans = candidates.filter((w) => !senseWords.includes(w.originalTranslation));
   return orphans.length === 1 ? orphans[0].id : undefined;
 }

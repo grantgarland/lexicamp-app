@@ -154,17 +154,18 @@ describe('mapWordListItem', () => {
     const w = mapWordListItem(CARD, TR, FSRS, 'вода');
     expect(w.target).toBe('вода');
     expect(w.targetOverride).toBe('вода');
-    // originalTarget is the cache/sense value — what "Reset to original" restores.
-    expect(w.originalTarget).toBe(mapWordListItem(CARD, TR, FSRS).target);
+    // originalTranslation is the cache/sense value — what "Reset to original" restores.
+    expect(w.originalTranslation).toBe(mapWordListItem(CARD, TR, FSRS).target);
+    expect(w.translationSide).toBe('target');
     // The sense key (→ per-sense example lookup) must NOT follow the override.
     expect(w.senseTarget).toBe(mapWordListItem(CARD, TR, FSRS).senseTarget);
     expect(w.example).toBe(mapWordListItem(CARD, TR, FSRS).example);
   });
 
-  it('Edit Translations: no override leaves target === originalTarget', () => {
+  it('Edit Translations: no override leaves target === originalTranslation', () => {
     const w = mapWordListItem(CARD, TR, FSRS);
     expect(w.targetOverride).toBeNull();
-    expect(w.target).toBe(w.originalTarget);
+    expect(w.target).toBe(w.originalTranslation);
   });
 
   it('Edit Translations: the override drives the quiz answer (and so the recall slot count)', () => {
@@ -335,10 +336,14 @@ describe('mapQuizItem orientation (learning language is always the answer)', () 
     expect(q.content.backWord).toBe('maison');
   });
 
-  it('Edit Translations: the override replaces the learning-language answer on a reversed row', () => {
-    const q = mapQuizItem(CARD, REVERSE, RECALL, 'fr', 'demeure');
-    expect(q.content.frontWord).toBe('house');
-    expect(q.content.backWord).toBe('demeure');
+  it('Edit Translations: on a reversed row the override replaces the native FRONT, never the answer', () => {
+    // The override corrects the dictionary's translation — on a fr→en lookup
+    // that is the English gloss. The answer stays the user's own French search
+    // term (the 2026-12-04 «щербина» → "notch" report, where the edit became
+    // the Russian answer).
+    const q = mapQuizItem(CARD, REVERSE, RECALL, 'fr', 'home');
+    expect(q.content.frontWord).toBe('home');
+    expect(q.content.backWord).toBe('maison');
   });
 
   it('missing source/target langs fall back to search order (pre-projection rows)', () => {
@@ -358,6 +363,11 @@ describe('mapQuizItem orientation (learning language is always the answer)', () 
     const w = mapWordListItem(CARD, tr, RECALL, null, 'fr');
     expect(q.frontWord).toBe(w.native);
     expect(q.backWord).toBe(w.target);
+    // ...with an override too: both put it on the same side.
+    const qe = mapQuizItem(CARD, tr, RECALL, 'fr', 'edited').content;
+    const we = mapWordListItem(CARD, tr, RECALL, 'edited', 'fr');
+    expect(qe.frontWord).toBe(we.native);
+    expect(qe.backWord).toBe(we.target);
   });
 });
 
@@ -471,6 +481,28 @@ describe('romanization + pronounce refs (27 §6.2)', () => {
     expect(w.targetPronounce).toBeUndefined();
   });
 
+  it('rule 5 on a reversed row: the edited gloss loses nothing the learning word owns', () => {
+    // The override replaces the native gloss; the learning word is the user's
+    // own search term, so its romanization and speaker stay (before the fix the
+    // edit replaced the headword and kept the original's reading beside it).
+    const w = mapWordListItem(CARD, REV, FSRS, 'home', 'ru');
+    expect(w.target).toBe('дом');
+    expect(w.native).toBe('home');
+    expect(w.targetRomanization).toBe('dom');
+    expect(w.targetPronounce).toEqual({ translationId: 'tr', side: 'source' });
+    expect(w.nativeRomanization).toBeUndefined();
+  });
+
+  it('rule 5 on a reversed row: a non-Latin native gloss drops its stale reading when edited', () => {
+    // ja-native user learning en, looked up en→ja: the gloss is the row's target.
+    const enJa: TranslationJoin = {
+      ...REV, display_source: 'house', translation: '家', source_lang: 'en', target_lang: 'ja',
+      romanization: { v: 1, source: null, targets: { 家: 'ie' } },
+    };
+    expect(mapWordListItem(CARD, enJa, FSRS, null, 'en').nativeRomanization).toBe('ie');
+    expect(mapWordListItem(CARD, enJa, FSRS, '住宅', 'en').nativeRomanization).toBeUndefined();
+  });
+
   it('a custom_front that isn’t display_source gets no source-side romanization', () => {
     const w = mapWordListItem({ ...CARD, custom_front: 'жилой дом' }, REV, FSRS, null, 'ru');
     expect(w.targetRomanization).toBeUndefined();
@@ -499,5 +531,13 @@ describe('romanization + pronounce refs (27 §6.2)', () => {
     expect(c.backWord).toBe('домик');
     expect(c.backRomanization).toBeUndefined();
     expect(c.backPronounce).toBeUndefined();
+  });
+
+  it('quiz: on a reversed row the override is the front, and the answer keeps its reading and speaker', () => {
+    const c = mapQuizItem(CARD, REV, { ...FSRS, stability: 20 }, 'ru', 'home').content;
+    expect(c.frontWord).toBe('home');
+    expect(c.backWord).toBe('дом');
+    expect(c.backRomanization).toBe('dom');
+    expect(c.backPronounce).toEqual({ translationId: 'tr', side: 'source' });
   });
 });
