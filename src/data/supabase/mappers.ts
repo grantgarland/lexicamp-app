@@ -211,7 +211,9 @@ export function overrideText(o: OverrideRow | OverrideRow[] | null | undefined):
 
 /** cards ⋈ translations_cache ⋈ card_fsrs_state → Word List row.
  *  `override` = the user's Edit-Translations text (Premium) — it replaces the
- *  RENDERED target only. Sense resolution (cardSenseKey / senseExample) stays on
+ *  DICTIONARY'S TRANSLATION (custom_back ?? translation, the search-direction
+ *  target), on whichever side orientation renders it: `target` for a
+ *  native→learning lookup, `native` for a learning→native one. Sense resolution (cardSenseKey / senseExample) stays on
  *  custom_back on purpose: the override is display text, not a sense choice, and
  *  routing it through cardSenseKey would break per-sense example lookup. */
 export function mapWordListItem(
@@ -241,16 +243,21 @@ export function mapWordListItem(
   const searchNative = card.custom_front ?? tr.display_source;
   // custom_front/custom_back stay bound to the SENSE (custom_back is the sense
   // identity — see the card_custom_back memo), so they travel with their side.
-  const originalTarget = flip ? searchNative : searchTarget;
+  // The override travels with the TRANSLATION, like custom_back: it corrects
+  // what the dictionary returned, which is what both edit sheets show. Applying
+  // it to the oriented target instead made a save-time edit of the English gloss
+  // in a RU→EN lookup («щербина» → "notch") overwrite the Russian headword.
+  const shownTranslation = override ?? searchTarget;
   const sides = orientedSides(card, tr, flip, override);
   return {
     id: card.id,
     translationId: tr.id,
     senseTarget: cardSenseKey(card, tr),
-    native: flip ? searchTarget : searchNative,
-    target: override ?? originalTarget,
+    native: flip ? shownTranslation : searchNative,
+    target: flip ? searchNative : shownTranslation,
     targetOverride: override ?? null,
-    originalTarget,
+    originalTranslation: searchTarget,
+    translationSide: flip ? 'native' : 'target',
     pos: tr.pos_tag ? i18n.t(`pos.${tr.pos_tag}`, { defaultValue: tr.pos_tag.toLowerCase() }) : '',
     example: ex ? `${ex.sourcePrefix}${ex.sourceTerm}${ex.sourceSuffix}` : '',
     exampleTranslation: ex ? `${ex.targetPrefix}${ex.targetTerm}${ex.targetSuffix}` : '',
@@ -272,7 +279,9 @@ export function mapWordListItem(
  *  is on the row's source side.
  *
  *  Never decorates text the cache row didn't produce: an override (rule 5) gets
- *  no romanization and no speaker, and a `custom_front` that differs from
+ *  no romanization and no speaker — on the side it renders on, which is the
+ *  native side when `flip` (the learning word is then the user's own search
+ *  term, and keeps both) — and a `custom_front` that differs from
  *  `display_source` gets no source-side romanization (it would describe a word
  *  that isn't on screen). `custom_back` is a sense choice, so it resolves
  *  through cardSenseKey like examples do. */
@@ -280,8 +289,12 @@ function orientedSides(card: CardRow, tr: TranslationJoin, flip: boolean, overri
   const senseKey = cardSenseKey(card, tr);
   const sourceIsShown = card.custom_front == null || card.custom_front === tr.display_source;
   const sourceRom = sourceIsShown ? romanizationOf(tr.romanization, 'source') : undefined;
-  const targetRom = romanizationOf(tr.romanization, 'target', senseKey);
-  const overridden = override != null;
+  // The override replaces the row's TARGET side (the dictionary's translation),
+  // so that side's reading describes a word that is no longer on screen.
+  const targetRom = override != null ? undefined : romanizationOf(tr.romanization, 'target', senseKey);
+  // The learning word carries the edit only when the row is NOT flipped; on a
+  // flipped row it is the user's own search term and keeps its speaker.
+  const learningEdited = override != null && !flip;
   const learningRom = flip ? sourceRom : targetRom;
   const nativeRom = flip ? targetRom : sourceRom;
   const learningRef: PronounceRef = flip
@@ -292,9 +305,9 @@ function orientedSides(card: CardRow, tr: TranslationJoin, flip: boolean, overri
   return {
     ...(learningLang != null ? { targetLang: learningLang } : {}),
     ...(nativeLang != null ? { nativeLang } : {}),
-    ...(!overridden && learningRom != null ? { targetRomanization: learningRom } : {}),
+    ...(learningRom != null ? { targetRomanization: learningRom } : {}),
     ...(nativeRom != null ? { nativeRomanization: nativeRom } : {}),
-    ...(!overridden ? { targetPronounce: learningRef } : {}),
+    ...(!learningEdited ? { targetPronounce: learningRef } : {}),
   };
 }
 
@@ -369,7 +382,9 @@ export function mapQuizItem(card: CardRow, tr: TranslationJoin, fsrs: FsrsRow, t
   // Cached example only — display-side; the quiz never adds network calls.
   // Per-sense (2026-07-17): THIS card's sense, never a sibling's.
   const ex = senseExample(card, tr);
-  const searchTarget = card.custom_back ?? tr.translation ?? '';
+  // The override replaces the dictionary's translation, like mapWordListItem:
+  // the answer when the row is native→learning, the FRONT when it is flipped.
+  const searchTarget = override ?? card.custom_back ?? tr.translation ?? '';
   const searchNative = card.custom_front ?? tr.display_source;
   // The example's sides follow the row too: its source half is in the row's
   // source language. Learning-language sentence leads, native glosses it.
@@ -388,9 +403,10 @@ export function mapQuizItem(card: CardRow, tr: TranslationJoin, fsrs: FsrsRow, t
         mode === 'recognition'
           ? i18n.t('quiz.promptRecognition')
           : i18n.t('quiz.promptRecall', { lang: languageName(targetLang) }),
-      // Edit Translations: the user's own text IS the answer they're studying,
-      // so it drives both the revealed back and the recall input's slot count.
-      backWord: override ?? (flip ? searchNative : searchTarget),
+      // Edit Translations: on a native→learning row the user's own text IS the
+      // answer, so it drives both the revealed back and the recall input's slot
+      // count; on a flipped row it is the prompt (searchTarget, above).
+      backWord: flip ? searchNative : searchTarget,
       ...(tr.pos_tag ? { backPos: i18n.t(`pos.${tr.pos_tag}`, { defaultValue: tr.pos_tag.toLowerCase() }) } : {}),
       // Learning line leads, native line glosses it. NOTE the overlap with
       // `senseHint`: when a sense has no back-translations, the front's `frontSub`

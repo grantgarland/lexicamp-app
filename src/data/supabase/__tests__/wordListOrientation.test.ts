@@ -63,10 +63,24 @@ describe('mapWordListItem orientation', () => {
     expect(mapWordListItem(card, legacy, fsrs, null, 'ru').target).toBe('bath');
   });
 
-  it('lets a premium override replace the rendered headword, not the orientation', () => {
-    const w = mapWordListItem(card, ruToEn, fsrs, 'банька', 'ru');
-    expect(w.target).toBe('банька');
-    expect(w.originalTarget).toBe('баня'); // the ORIENTED original, not 'bath'
-    expect(w.native).toBe('bath');
+  it('a premium override on a native→learning row replaces the headword', () => {
+    const w = mapWordListItem(card, enToRu, fsrs, 'принять', 'ru');
+    expect(w.target).toBe('принять');
+    expect(w.native).toBe('take');
+    expect(w.translationSide).toBe('target');
+    expect(w.originalTranslation).toBe('принимать');
+  });
+
+  it('a premium override on a FLIPPED row replaces the gloss, never the headword', () => {
+    // The 2026-12-04 report: searched «щербина» RU→EN, got the surname
+    // "Shcherbyna", edited it to "notch" — and "notch" became the RUSSIAN
+    // headword. The override corrects the dictionary's translation, which on a
+    // learning→native lookup is the native side.
+    const w = mapWordListItem(card, ruToEn, fsrs, 'steam room', 'ru');
+    expect(w.target).toBe('баня');
+    expect(w.native).toBe('steam room');
+    expect(w.translationSide).toBe('native');
+    // Search direction, like the sense chips — what a reset restores.
+    expect(w.originalTranslation).toBe('bath');
   });
 });

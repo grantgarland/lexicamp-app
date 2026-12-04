@@ -51,19 +51,29 @@ export interface WordListItem {
   dueAt: Date;
   /** Archived (cards.suspended, 18 §E3): kept forever, excluded from reviews. */
   suspended: boolean;
-  /** Edit Translations (Premium, 2026-07-28): the user's own rendering of the
-   *  target text (`card_target_overrides.target_text`), or null when untouched.
-   *  `target` above is ALREADY resolved (override ?? original) — this exists so
-   *  the edit sheet can show "edited" state and offer a reset. */
+  /** Edit Translations (Premium, 2026-07-28): the user's own text for the
+   *  DICTIONARY'S TRANSLATION (`card_target_overrides.target_text`), or null when
+   *  untouched. It renders on `translationSide` (below), already resolved into
+   *  `target`/`native` — this exists so the edit sheet can show "edited" state
+   *  and offer a reset. */
   targetOverride: string | null;
-  /** The target text BEFORE any user override — the sense/cache value that
-   *  "Reset to original" restores. Equals `target` when there is no override. */
-  originalTarget: string;
+  /** The dictionary's translation BEFORE any override: `custom_back ??
+   *  translations_cache.translation`, in SEARCH direction. It is what "Reset to
+   *  original" restores, and the card's sense identity (it equals a sense chip's
+   *  text in the search results). */
+  originalTranslation: string;
+  /** Which rendered side holds the dictionary's translation, and so where an
+   *  override lands. 'target' for a native→learning lookup (searched "bath",
+   *  got «баня»); 'native' for a learning→native one (searched «щербина», got
+   *  "Shcherbyna"), because rows are oriented so the learning language always
+   *  leads. Before 2026-12-04 an override always replaced `target`, so an edit
+   *  of the English gloss overwrote the Russian headword. */
+  translationSide: 'target' | 'native';
   /** Languages of `target` (the learning language) and `native` (27 §3). */
   targetLang?: string;
   nativeLang?: string;
   /** Latin readings (27 §4), already oriented with the row. Absent when the side
-   *  is Latin, never computed, or (target) the rendered text is an override.
+   *  is Latin, never computed, or the side renders override text.
    *  Apply domain/pronunciation#shouldRomanize before showing them. */
   targetRomanization?: string;
   nativeRomanization?: string;

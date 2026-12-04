@@ -19,6 +19,7 @@ import { type Card, type CardFsrsState, type Entitlement, isPaid, type Notificat
 import { useSession } from '@/auth/session';
 import { usePrefsStore } from '@/store/prefsStore';
 import { useDevStore } from '@/store/devStore';
+import { withTranslationOverride } from '@/lib/translationOverride';
 
 /** The authenticated user id ('anon' in mock mode / signed-out) — part of EVERY
  *  user-scoped query key. Root-cause fix for the stale-account bug (2026-07-16):
@@ -658,8 +659,8 @@ export function useSetCardSuspended() {
   });
 }
 
-/** Edit Translations (Premium, 2026-07-28) — set or clear the user's own target
- *  text for a card. Invalidates every read that renders a target: the Word List
+/** Edit Translations (Premium, 2026-07-28) — set or clear the user's own text
+ *  for a card's dictionary translation. Invalidates every read that renders a target: the Word List
  *  ('words'), the study queue ('dueCards', whose recall input is sized from it)
  *  and 'deckCards'. Rejects with Error('premium_required') when a free-tier user
  *  tries to SET one (server-enforced; the UI gates first). */
@@ -668,16 +669,19 @@ export function useSetCardTargetOverride() {
   return useMutation({
     mutationFn: (input: { cardId: string; target: string | null }) => ds.setCardTargetOverride(input.cardId, input.target),
     onSuccess: (_res, { cardId, target }) => {
-      // `target` on the row is ALREADY-RESOLVED text (override ?? original), and
-      // `originalTarget` holds what a reset restores — so both the set and the clear are
-      // fully derivable here. Clearing (target === null) restores originalTarget, which is
-      // exactly what "Reset to original" promises. This is the read path Casey's
-      // сахара → сахар report surfaced; patching keeps deck lists in step with the sheet.
-      patchWordRow(qc, cardId, (w) => ({
-        ...w,
-        targetOverride: target,
-        target: target ?? w.originalTarget,
-      }));
+      // The rows hold ALREADY-RESOLVED text (override ?? originalTranslation) on
+      // `translationSide`, so a set is fully derivable here — including on a flipped
+      // (learning→native) row, where the edit replaces the native gloss, not the
+      // headword. This is the read path Casey's сахара → сахар report surfaced;
+      // patching keeps deck lists in step with the sheet. An edit also hides the
+      // original's reading/speaker (27 rule 5) — the «щербина» → "notch" report had
+      // "Shcherbina" sitting next to the edit until a refetch. A reset cannot rebuild
+      // those from the row, so it refetches the lists (resets are rare).
+      patchWordRow(qc, cardId, (w) => withTranslationOverride(w, target));
+      if (target == null) {
+        qc.invalidateQueries({ queryKey: ['words'] });
+        qc.invalidateQueries({ queryKey: ['deckWords'] });
+      }
       // deckCards carries no target text (homeSnapshot is counts only), so it needs
       // nothing here — it was in the old invalidation list without cause.
       // dueCards does render the target and sizes the recall input from it, but it is a

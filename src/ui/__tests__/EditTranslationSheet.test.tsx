@@ -64,7 +64,8 @@ const WORD = {
   senseTarget: 'немой',
   native: 'numb',
   target: 'немой',
-  originalTarget: 'немой',
+  originalTranslation: 'немой',
+  translationSide: 'target' as const,
   targetOverride: null,
   pos: 'adjective',
   example: '',
@@ -146,4 +147,33 @@ test('an existing override offers a reset that clears it (null), and marks the c
 test('no override → no reset action', () => {
   setup();
   expect(screen.queryByTestId('edit-translation-reset')).toBeNull();
+});
+
+// 2026-12-04: on a learning→native lookup the dictionary's translation is the
+// NATIVE gloss («щербина» → "Shcherbyna"), and that is what the save-time editor
+// edits — so the post-save sheet must edit the same side, anchored on the
+// learning word, never offer the learning word itself for editing.
+const FLIPPED = {
+  ...WORD,
+  native: 'Shcherbyna',
+  target: 'щербина',
+  originalTranslation: 'Shcherbyna',
+  translationSide: 'native' as const,
+};
+
+test('a flipped row edits the native gloss, anchored on the learning word', () => {
+  const onConfirm = jest.fn();
+  setup({ word: FLIPPED, onConfirm });
+  expect(screen.getByText('щербина')).toBeTruthy();
+  const field = screen.getByDisplayValue('Shcherbyna');
+  fireEvent.changeText(field, 'notch');
+  fireEvent(field, 'submitEditing');
+  expect(onConfirm).toHaveBeenCalledWith('notch');
+});
+
+test('a flipped row refuses a no-op against the gloss, not the headword', () => {
+  const onConfirm = jest.fn();
+  setup({ word: { ...FLIPPED, native: 'notch', targetOverride: 'notch' }, onConfirm });
+  fireEvent(screen.getByDisplayValue('notch'), 'submitEditing');
+  expect(onConfirm).not.toHaveBeenCalled();
 });

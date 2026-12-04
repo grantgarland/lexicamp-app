@@ -372,7 +372,9 @@ function buildWords(userState: DevUserState): WordListItem[] {
         native: w.native,
         target: override ?? w.target,
         targetOverride: override,
-        originalTarget: w.target,
+        originalTranslation: w.target,
+        // Mock rows are all native→learning lookups.
+        translationSide: 'target',
         pos: POS_POOL[g % POS_POOL.length],
         example: EXAMPLE_FRAMES[g % EXAMPLE_FRAMES.length].source(w.native),
         exampleTranslation: EXAMPLE_FRAMES[g % EXAMPLE_FRAMES.length].target(w.target),

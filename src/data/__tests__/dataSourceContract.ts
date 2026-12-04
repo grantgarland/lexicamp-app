@@ -8,6 +8,7 @@ import { sessionStats } from '@/domain/quiz';
 import { homeSnapshot, MASTERY_STABILITY } from '@/domain/derive';
 import { isPaid } from '@/domain/types';
 import { TIERS } from '@/theme/tiers';
+import { shownTranslation, translatedWord } from '@/lib/translationOverride';
 import { decomposeUsername, generateUsernameCandidate, validateUsername } from '@/domain/username';
 
 import type { Profile } from '@/domain/types';
@@ -260,16 +261,17 @@ export function describeDataSourceContract(name: string, source: DataSource): vo
       for (const e of scoped) expect(e.langCode).toBe(lang);
     });
 
-    it('setCardTargetOverride: the edit shows up as target, is reversible, and never touches FSRS state', async () => {
+    it('setCardTargetOverride: the edit shows up as the translation, is reversible, and never touches FSRS state', async () => {
       const [w] = await source.getWords();
       if (w == null) return; // empty scenario — nothing to edit
       const before = await source.getDeckCards();
 
       await source.setCardTargetOverride(w.id, '  вода  ');
       const edited = (await source.getWords()).find((x) => x.id === w.id);
-      expect(edited?.target).toBe('вода'); // trimmed, and it IS the rendered target
+      expect(edited != null && shownTranslation(edited)).toBe('вода'); // trimmed, and it IS the rendered translation
       expect(edited?.targetOverride).toBe('вода');
-      expect(edited?.originalTarget).toBe(w.originalTarget); // the source of truth is untouched
+      expect(edited?.originalTranslation).toBe(w.originalTranslation); // the source of truth is untouched
+      expect(edited != null && translatedWord(edited)).toBe(translatedWord(w)); // the other side never moves
       // Additive: no card is added/removed and no scheduling state moves.
       const during = await source.getDeckCards();
       expect(during.cards.length).toBe(before.cards.length);
@@ -279,7 +281,7 @@ export function describeDataSourceContract(name: string, source: DataSource): vo
       await source.setCardTargetOverride(w.id, null);
       const reset = (await source.getWords()).find((x) => x.id === w.id);
       expect(reset?.targetOverride).toBeNull();
-      expect(reset?.target).toBe(w.originalTarget);
+      expect(reset != null && shownTranslation(reset)).toBe(w.originalTranslation);
     });
 
     it('a newly created deck reports 0 reviews / never reviewed, even when built from studied words', async () => {
@@ -312,9 +314,9 @@ export function describeDataSourceContract(name: string, source: DataSource): vo
       }
     });
 
-    it('every word resolves target = targetOverride ?? originalTarget', async () => {
+    it('every word resolves its translation side = targetOverride ?? originalTranslation', async () => {
       for (const w of await source.getWords()) {
-        expect(w.target).toBe(w.targetOverride ?? w.originalTarget);
+        expect(shownTranslation(w)).toBe(w.targetOverride ?? w.originalTranslation);
       }
     });
 

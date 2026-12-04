@@ -6,7 +6,7 @@
 // complaint, taking that word's whole FSRS history with it.
 import { resolveSenseCardId, type SenseCardRow } from '@/lib/senseCardId';
 
-const row = (id: string, translationId: string, originalTarget: string): SenseCardRow => ({ id, translationId, originalTarget });
+const row = (id: string, translationId: string, originalTranslation: string): SenseCardRow => ({ id, translationId, originalTranslation });
 
 // The chips a two-sense Spanish "to go" lookup renders.
 const SENSES = ['ir', 'andar'];
@@ -35,9 +35,9 @@ describe('resolveSenseCardId', () => {
   });
 
   it('resolves by saved identity, not by the edited text on screen', () => {
-    // Edit Translations changes `target`, never `originalTarget`. Matching on the
-    // rendered text ("me voy") missed this card and dropped through to the
-    // sibling; `originalTarget` still says which sense the card IS.
+    // Edit Translations changes `target`, never `originalTranslation`. Matching on
+    // the rendered text ("me voy") missed this card and dropped through to the
+    // sibling; `originalTranslation` still says which sense the card IS.
     const rows = [row('c-ir', 't1', 'ir'), row('c-andar', 't1', 'andar')];
     expect(resolveSenseCardId(rows, 't1', SENSES, 0)).toBe('c-ir');
   });
