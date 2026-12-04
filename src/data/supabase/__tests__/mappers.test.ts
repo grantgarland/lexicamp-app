@@ -474,11 +474,12 @@ describe('romanization + pronounce refs (27 §6.2)', () => {
     expect(w.targetPronounce).toEqual({ translationId: 'tf', side: 'target', senseKey: 'жилище' });
   });
 
-  it('rule 5: an override gets no romanization and no speaker ref', () => {
+  it('rule 5 (revised 2026-11-30): an override is voiced via the card, but gets no romanization', () => {
     const w = mapWordListItem(CARD, FWD, FSRS, 'домик', 'ru');
     expect(w.target).toBe('домик');
     expect(w.targetRomanization).toBeUndefined();
-    expect(w.targetPronounce).toBeUndefined();
+    expect(w.originalTranslationRomanization).toBe('dom');
+    expect(w.targetPronounce).toEqual({ translationId: 'tf', side: 'target', senseKey: 'дом', cardId: CARD.id, edited: 'домик' });
   });
 
   it('rule 5 on a reversed row: the edited gloss loses nothing the learning word owns', () => {
@@ -526,11 +527,11 @@ describe('romanization + pronounce refs (27 §6.2)', () => {
     }
   });
 
-  it('quiz: an override answer has no romanization or speaker', () => {
+  it('quiz: an override answer is voiced via the card, with no romanization', () => {
     const c = mapQuizItem(CARD, FWD, FSRS, 'ru', 'домик').content;
     expect(c.backWord).toBe('домик');
     expect(c.backRomanization).toBeUndefined();
-    expect(c.backPronounce).toBeUndefined();
+    expect(c.backPronounce).toMatchObject({ translationId: 'tf', cardId: CARD.id, edited: 'домик' });
   });
 
   it('quiz: on a reversed row the override is the front, and the answer keeps its reading and speaker', () => {

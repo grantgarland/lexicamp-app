@@ -9,12 +9,15 @@ import { LANGUAGES } from '@/constants/languages';
 
 import {
   MP3_OFFSET_SEC,
+  OVERRIDE_MAX_CHARS,
   SILENCE,
+  applyOverride,
   SSML_VERSION,
   VOICE_FOR,
   buildSsml,
   hashInput,
   mp3FrameEnds,
+  overrideTextOf,
   resolveSpeech,
   speechEndSeconds,
   trimMp3Tail,
@@ -81,6 +84,46 @@ describe('resolveSpeech — text and voice come from the ROW, never the request'
     const decomposed = { ...ROW, translation: 'café', prefix_word: null, alt_translations: [] };
     const r = resolveSpeech(decomposed, 'target');
     expect(r.ok && r.text).toBe('café');
+  });
+});
+
+describe('edited answers (27 §3 rule 5, revised 2026-11-30)', () => {
+  const base = resolveSpeech(ROW, 'target');
+
+  it('speaks the edited text with the voice resolved for the row', () => {
+    const r = applyOverride(base, 'el moscardón', 'target');
+    expect(r).toEqual({ ok: true, text: 'el moscardón', lang: 'es', voice: VOICE_FOR.es, override: true });
+  });
+
+  it('no edit (or one cleared since the client loaded) keeps the original word', () => {
+    expect(applyOverride(base, null, 'target')).toEqual(base);
+    expect(applyOverride(base, '   ', 'target')).toEqual(base);
+  });
+
+  it('a refused press stays refused: an edit never unlocks a missing voice or row', () => {
+    const noVoice = resolveSpeech({ ...ROW, target_lang: 'tlh-Latn' }, 'target');
+    expect(applyOverride(noVoice, 'Qapla’', 'target')).toEqual(noVoice);
+    expect(applyOverride(resolveSpeech(null, 'target'), 'x', 'target')).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it('trims, NFC-normalizes, and keeps the table’s 120-character bound', () => {
+    expect(applyOverride(base, '  cafe\u0301 ', 'target')).toMatchObject({ text: 'café' });
+    expect(applyOverride(base, 'a'.repeat(OVERRIDE_MAX_CHARS), 'target')).toMatchObject({ ok: true });
+    expect(applyOverride(base, 'a'.repeat(OVERRIDE_MAX_CHARS + 1), 'target')).toMatchObject({ ok: false, status: 422 });
+  });
+
+  it('never voices an edit on the row’s SOURCE side (a flipped card’s edit is the native gloss)', () => {
+    const source = resolveSpeech(ROW, 'source');
+    expect(applyOverride(source, 'notch', 'source')).toEqual(source);
+    expect(applyOverride(base, 'el moscardón', undefined)).toEqual(base);
+  });
+
+  it('reads the embedded override row in either PostgREST shape', () => {
+    expect(overrideTextOf({ target_text: ' сахар ' })).toBe('сахар');
+    expect(overrideTextOf([{ target_text: 'сахар' }])).toBe('сахар');
+    expect(overrideTextOf(null)).toBeNull();
+    expect(overrideTextOf([])).toBeNull();
+    expect(overrideTextOf({ target_text: '  ' })).toBeNull();
   });
 });
 
@@ -165,6 +208,19 @@ describe('pronounce handler ordering (27 §5.4)', () => {
     expect(limits).toBeLessThan(azure);
   });
 
+  it('an edited answer is read from the CALLER’S OWN card, before the cache lookup', () => {
+    const card = at(".from('cards')\n      .select('translation_id, card_target_overrides(target_text)')");
+    const owner = at(".eq('user_id', userId)");
+    const sameRow = at('card.translation_id !== body.translationId');
+    const apply = at('applyOverride(resolveSpeech(row as PronounceRow | null, body.side, body.senseKey), override, body.side)');
+    const cacheHit = at("if (existing) return json({ url: publicUrl, cached: true });");
+    expect(card).toBeLessThan(owner);
+    expect(owner).toBeLessThan(sameRow);
+    expect(sameRow).toBeLessThan(apply);
+    expect(apply).toBeLessThan(cacheHit);
+    expect(fn).toContain("text: fromOverride ? '' : text");
+  });
+
   it('charges the rate-limit event only after the clip is stored and indexed', () => {
     const upload = at('.upload(path, audio');
     const index = at(".from('pronunciations')\n    .upsert(");
@@ -205,6 +261,20 @@ describe('pronounce handler ordering (27 §5.4)', () => {
 
 // The press-only rule's server half (27 §7): Speech is touched by exactly one
 // function. If translate or examples ever start synthesizing, this goes red.
+describe('client request body (27 §5.4): ids only, never text', () => {
+  const src = readFileSync(join(ROOT, 'src/data/supabase/SupabaseDataSource.ts'), 'utf8');
+  const body = src.slice(src.indexOf("invoke('pronounce'"), src.indexOf("invoke('pronounce'") + 600);
+
+  it('sends the card id for an edited answer', () => {
+    expect(body).toContain('...(ref.cardId != null ? { cardId: ref.cardId } : {})');
+  });
+
+  it('never sends the on-screen text (`edited` only keys the clip memo)', () => {
+    expect(body).not.toMatch(/edited/);
+    expect(body).not.toMatch(/\btext\b/);
+  });
+});
+
 describe('only pronounce talks to Azure Speech', () => {
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((name) => {

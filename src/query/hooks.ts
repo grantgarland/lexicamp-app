@@ -674,14 +674,11 @@ export function useSetCardTargetOverride() {
       // (learning→native) row, where the edit replaces the native gloss, not the
       // headword. This is the read path Casey's сахара → сахар report surfaced;
       // patching keeps deck lists in step with the sheet. An edit also hides the
-      // original's reading/speaker (27 rule 5) — the «щербина» → "notch" report had
-      // "Shcherbina" sitting next to the edit until a refetch. A reset cannot rebuild
-      // those from the row, so it refetches the lists (resets are rare).
-      patchWordRow(qc, cardId, (w) => withTranslationOverride(w, target));
-      if (target == null) {
-        qc.invalidateQueries({ queryKey: ['words'] });
-        qc.invalidateQueries({ queryKey: ['deckWords'] });
-      }
+      // original's reading (27 rule 5) — the «щербина» → "notch" report had
+      // "Shcherbina" sitting next to the edit until a refetch — and moves the speaker
+      // to the edit when the edit is the learning word. A reset restores both from the
+      // row, so neither needs a library refetch. See lib/translationOverride.ts.
+      patchWordRow(qc, cardId, (w) => withTranslationOverride(w, cardId, target));
       // deckCards carries no target text (homeSnapshot is counts only), so it needs
       // nothing here — it was in the old invalidation list without cause.
       // dueCards does render the target and sizes the recall input from it, but it is a

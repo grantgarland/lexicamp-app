@@ -278,10 +278,14 @@ export function mapWordListItem(
  *  romanization in SEARCH direction; `flip` says whether the learning language
  *  is on the row's source side.
  *
- *  Never decorates text the cache row didn't produce: an override (rule 5) gets
- *  no romanization and no speaker — on the side it renders on, which is the
- *  native side when `flip` (the learning word is then the user's own search
- *  term, and keeps both) — and a `custom_front` that differs from
+ *  An override replaces the row's TARGET side (the dictionary's translation),
+ *  which renders as the learning word on a native→learning row and as the native
+ *  gloss on a flipped one. Either way it gets no romanization: the row's reading
+ *  describes the original word, kept in `originalTranslationRomanization` so a
+ *  reset can restore it. When it IS the learning word, its speaker ref carries
+ *  the card id so the server voices the edited text (rule 5, revised
+ *  2026-11-30); on a flipped row the learning word is the user's own search
+ *  term and keeps its plain ref. A `custom_front` that differs from
  *  `display_source` gets no source-side romanization (it would describe a word
  *  that isn't on screen). `custom_back` is a sense choice, so it resolves
  *  through cardSenseKey like examples do. */
@@ -291,9 +295,10 @@ function orientedSides(card: CardRow, tr: TranslationJoin, flip: boolean, overri
   const sourceRom = sourceIsShown ? romanizationOf(tr.romanization, 'source') : undefined;
   // The override replaces the row's TARGET side (the dictionary's translation),
   // so that side's reading describes a word that is no longer on screen.
-  const targetRom = override != null ? undefined : romanizationOf(tr.romanization, 'target', senseKey);
+  const originalTargetRom = romanizationOf(tr.romanization, 'target', senseKey);
+  const targetRom = override != null ? undefined : originalTargetRom;
   // The learning word carries the edit only when the row is NOT flipped; on a
-  // flipped row it is the user's own search term and keeps its speaker.
+  // flipped row it is the user's own search term and keeps its plain ref.
   const learningEdited = override != null && !flip;
   const learningRom = flip ? sourceRom : targetRom;
   const nativeRom = flip ? targetRom : sourceRom;
@@ -307,7 +312,8 @@ function orientedSides(card: CardRow, tr: TranslationJoin, flip: boolean, overri
     ...(nativeLang != null ? { nativeLang } : {}),
     ...(learningRom != null ? { targetRomanization: learningRom } : {}),
     ...(nativeRom != null ? { nativeRomanization: nativeRom } : {}),
-    ...(!learningEdited ? { targetPronounce: learningRef } : {}),
+    ...(originalTargetRom != null ? { originalTranslationRomanization: originalTargetRom } : {}),
+    targetPronounce: learningEdited ? { ...learningRef, cardId: card.id, edited: override } : learningRef,
   };
 }
 

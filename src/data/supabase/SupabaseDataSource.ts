@@ -379,9 +379,16 @@ export const supabaseDataSource: DataSource = {
 
   async getPronunciation(ref: PronounceRef): Promise<{ url: string; cached: boolean }> {
     // 🔒 Press-only (27 §7): reached only through the usePronounce mutation.
-    // The server resolves the words from the cache row; we send ids, never text.
+    // The server resolves the words from the cache row (or, with a cardId, from
+    // the caller's own edited card); we send ids, never text — `ref.edited` stays
+    // on the device.
     const { data, error } = await supabase.functions.invoke('pronounce', {
-      body: { translationId: ref.translationId, side: ref.side, ...(ref.senseKey != null && ref.senseKey !== '' ? { senseKey: ref.senseKey } : {}) },
+      body: {
+        translationId: ref.translationId,
+        side: ref.side,
+        ...(ref.senseKey != null && ref.senseKey !== '' ? { senseKey: ref.senseKey } : {}),
+        ...(ref.cardId != null ? { cardId: ref.cardId } : {}),
+      },
     });
     if (error) {
       const context = (error as { context?: { status?: number; json?: () => Promise<unknown> } }).context;

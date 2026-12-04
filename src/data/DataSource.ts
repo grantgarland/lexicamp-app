@@ -77,8 +77,13 @@ export interface WordListItem {
    *  Apply domain/pronunciation#shouldRomanize before showing them. */
   targetRomanization?: string;
   nativeRomanization?: string;
-  /** Press ref for the learning-language word (27 §6.1). Absent when the target
-   *  shows override text (rule 5). Speakability is still decided at render. */
+  /** The dictionary translation's ORIGINAL reading, kept while an override hides
+   *  it, so "Reset to original" can restore it on `translationSide` without
+   *  refetching the library (cf. originalTranslation). */
+  originalTranslationRomanization?: string;
+  /** Press ref for the learning-language word (27 §6.1). On an override it
+   *  carries the card id, so the server voices the edited text (rule 5, revised
+   *  2026-11-30). Speakability is still decided at render. */
   targetPronounce?: PronounceRef;
 }
 
